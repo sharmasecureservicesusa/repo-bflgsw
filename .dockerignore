@@ -1,0 +1,14 @@
+.git
+.github
+*.md
+k8s
+.env
+.env.*
+node_modules
+__pycache__
+*.pyc
+.pytest_cache
+.coverage
+dist
+build
+bin
