@@ -31,7 +31,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: 'pip'
 
       - name: Install validation dependencies
         run: |
@@ -43,12 +42,9 @@ jobs:
           python -c "import yaml, glob; [list(yaml.safe_load_all(open(f))) for f in glob.glob('k8s/*.yaml')]"
           echo "All Kubernetes YAML files are syntactically valid."
 
-      - name: Set up Kustomize
-        uses: imranismail/setup-kustomize@v3
-
       - name: Validate Kustomize Assembly
         run: |
-          kustomize build k8s/ > assembled.yaml
+          kubectl kustomize k8s/ > assembled.yaml
           echo "Kustomize successfully assembled all manifests."
 
       - name: Validate Manifests with Kubeconform
