@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plex
+  namespace: plex
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: plex
+  template:
+    metadata:
+      labels:
+        app: plex
+    spec:
+      containers:
+        - name: rclone
+          image: rclone/rclone
+          command: ["rclone"]
+          args:
+            - "mount"
+            - "mega-s4:<BUCKET_NAME>"
+            - "/mnt/media"
+            - "--config=/config/rclone/rclone.conf"
+            - "--vfs-cache-mode=full"
+            - "--vfs-cache-max-size=18G"
+            - "--cache-dir=/cache"
+            - "--allow-other"
+            - "--dir-cache-time=1h"
+            - "--poll-interval=0"
+          securityContext:
+            privileged: true # Required for host /dev/fuse access and Bidirectional mount propagation
+          volumeMounts:
+            - name: media
+              mountPath: /mnt/media
+              mountPropagation: Bidirectional # Propagates the FUSE mount to the host and peer container
+            - name: cache
+              mountPath: /cache
+            - name: rclone-config
+              mountPath: /config/rclone
+            - name: dev-fuse
+              mountPath: /dev/fuse
+        - name: plex
+          image: plexinc/pms-docker
+          command: ["/bin/sh", "-c"]
+          args:
+            - 'until [ "$(ls -A /data 2>/dev/null)" ]; do sleep 2; done; exec /init' # Wait for rclone mount to populate before starting PMS
+          env:
+            - name: TZ
+              value: "America/Vancouver"
+            - name: PLEX_CLAIM
+              valueFrom:
+                secretKeyRef:
+                  name: mega-s4
+                  key: PLEX_CLAIM
+                  optional: true
+            - name: ADVERTISE_IP
+              value: "http://<LOADBALANCER_OR_NODE_IP>:32400/"
+          ports:
+            - name: plex-web
+              containerPort: 32400
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /identity
+              port: 32400
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          volumeMounts:
+            - name: media
+              mountPath: /data
+              mountPropagation: HostToContainer # Receives propagated FUSE mount from rclone
+              readOnly: true
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: media
+          emptyDir: {}
+        - name: cache
+          persistentVolumeClaim:
+            claimName: plex-cache
+        - name: config
+          persistentVolumeClaim:
+            claimName: plex-config
+        - name: rclone-config
+          secret:
+            secretName: mega-s4
+            items:
+              - key: rclone.conf
+                path: rclone.conf
+        - name: dev-fuse
+          hostPath:
+            path: /dev/fuse
