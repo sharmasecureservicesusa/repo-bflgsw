@@ -142,14 +142,30 @@ jobs:
           echo "TS_IP=${TS_IP_VALUE}" >> "$GITHUB_ENV"
 
       - name: Prepare LXD (FUSE + mount syscall interception)
+        env:
+          LXD_CHANNEL: 5.21/stable
         run: |
-          sudo snap install lxd
+          sudo snap install lxd --channel="${LXD_CHANNEL}"
           sudo lxd waitready --timeout 300 || true
           sudo lxd init --auto
           sudo lxc network set lxdbr0 ipv6.address none
-          sudo lxc profile set default security.syscalls.intercept.fuse true
-          sudo lxc profile set default security.syscalls.intercept.mmount true
+          # Juju's LXD containers need mount-syscall interception to provision
+          # storage. These are the LXD 5.x key names; `fuse`/`mmount` do not
+          # exist in any release, so tolerate per-key rejections and dump the
+          # resulting profile for diagnostics.
+          for key in \
+            security.syscalls.intercept.mount \
+            security.syscalls.intercept.mount_fusefs \
+            security.syscalls.intercept.umount; do
+            sudo lxc profile set default "${key}" true \
+              || echo "::warning::LXD rejected ${key} (absent in this LXD version)"
+          done
+          # Expose the host FUSE device so FUSE mounts work inside containers.
+          sudo lxc profile device add default fuse unix-char path=/dev/fuse \
+            || echo "fuse device already present on default profile"
           sudo usermod -aG lxd "$USER"
+          echo "--- default profile ---"
+          sudo lxc profile show default
 
       - name: Install Juju and bootstrap controller
         run: |
