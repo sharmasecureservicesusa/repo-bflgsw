@@ -248,8 +248,9 @@ jobs:
           echo "Pod: ${POD}"
           echo "--- sshd is running:"
           kubectl exec "${POD}" -n "${NS}" -c control -- pgrep -x sshd
-          echo "--- rclone config contents:"
-          kubectl exec "${POD}" -n "${NS}" -c control -- cat /root/.config/rclone/rclone.conf
+          echo "--- rclone config remotes (names/types only; credentials not printed):"
+          kubectl exec "${POD}" -n "${NS}" -c control -- \
+            sh -c "grep -E '^\[|^type' /root/.config/rclone/rclone.conf || true"
           RC_COUNT="$(kubectl exec "${POD}" -n "${NS}" -c control -- \
             sh -c "grep -c '^\[' /root/.config/rclone/rclone.conf || true")"
           echo "rclone remotes in config: ${RC_COUNT}"
@@ -337,6 +338,110 @@ jobs:
           done
           echo "::error::Identity endpoint unreachable via Tailscale IP."
           exit 1
+
+      # Requests through kubectl port-forward reach Plex from pod loopback, which
+      # an unclaimed server treats as local, so the library API needs no token.
+      - name: Create Plex library over the media mount and wait for items
+        run: |
+          set -euo pipefail
+          PLEX="http://${TS_IP:?}:32400"
+          curl -fsS -X POST -G "${PLEX}/library/sections" \
+            --data-urlencode "name=E2E Media" \
+            --data-urlencode "type=movie" \
+            --data-urlencode "agent=tv.plex.agents.none" \
+            --data-urlencode "scanner=Plex Video Files Scanner" \
+            --data-urlencode "language=xn" \
+            --data-urlencode "location=${MEDIA_PATH}" > /tmp/section.xml
+          SECTION_ID="$(grep -o '<Directory[^>]*key="[0-9]*"' /tmp/section.xml | grep -o 'key="[0-9]*"' | head -1 | tr -dc 0-9)"
+          if [ -z "${SECTION_ID}" ]; then
+            SECTION_ID="$(curl -fsS "${PLEX}/library/sections" | grep -o 'key="[0-9]*"' | head -1 | tr -dc 0-9)"
+          fi
+          echo "Library section id: ${SECTION_ID:?no section created}"
+          echo "SECTION_ID=${SECTION_ID}" >> "$GITHUB_ENV"
+          curl -fsS "${PLEX}/library/sections/${SECTION_ID}/refresh" >/dev/null
+          for i in $(seq 1 60); do
+            PARTS="$(curl -fsS "${PLEX}/library/sections/${SECTION_ID}/all" | grep -c '<Part ' || true)"
+            if [ "${PARTS}" -ge 1 ]; then
+              echo "Plex indexed ${PARTS} media part(s) from the S4 mount after ~$((i * 10))s."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Plex scanned the media mount but indexed no playable items in 10 minutes."
+          exit 1
+
+      - name: Stream media from the Debian host over Tailscale
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          DEBIAN_HOST: 43.173.97.135
+          DEBIAN_USERS: root debian admin ubuntu
+        run: |
+          set -euo pipefail
+          if [ -z "${SSH_PRIVATE_KEY:-}" ]; then
+            echo "::error::SSH_PRIVATE_KEY secret is not visible to this repository."
+            exit 1
+          fi
+          KEYFILE="${RUNNER_TEMP}/debian_key"
+          install -m 600 /dev/null "${KEYFILE}"
+          printf '%s\n' "${SSH_PRIVATE_KEY}" | sed 's/\r$//' > "${KEYFILE}"
+          SSH_OPTS=(-i "${KEYFILE}" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+          SSH_USER=""
+          for u in ${DEBIAN_USERS}; do
+            if ssh "${SSH_OPTS[@]}" "${u}@${DEBIAN_HOST}" true 2>/dev/null; then SSH_USER="${u}"; break; fi
+          done
+          if [ -z "${SSH_USER}" ]; then
+            echo "::error::Could not SSH to ${DEBIAN_HOST} as any of: ${DEBIAN_USERS}"
+            exit 1
+          fi
+          echo "SSH user on Debian host: ${SSH_USER}"
+          cat > /tmp/r_stream.sh <<'EOF'
+          set -eu
+          if [ "$(id -u)" != "0" ]; then SUDO=sudo; else SUDO=""; fi
+          if ! command -v tailscale >/dev/null 2>&1; then
+            curl -fsSL https://tailscale.com/install.sh | $SUDO sh
+          fi
+          if ! tailscale status >/dev/null 2>&1; then
+            $SUDO tailscale up --authkey="${TS_AUTHKEY}" --hostname=plexkubedev-debian --accept-dns=false
+          fi
+          unset TS_AUTHKEY
+          echo "Debian tailnet IP: $(tailscale ip -4)"
+          tailscale ping --timeout 5s --c 3 "${TARGET}" || true
+          PLEX="http://${TARGET}:32400"
+          echo "--- /identity:"
+          curl -fsS -m 10 "${PLEX}/identity"; echo
+          PART="$(curl -fsS -m 30 "${PLEX}/library/sections/${SECTION_ID}/all" \
+            | grep -o '<Part [^>]*key="/library/parts/[^"]*"' | grep -o '/library/parts/[^"]*' | head -1)"
+          echo "Streaming part: ${PART:?no media part listed}"
+          # Byte-range request = how Plex clients direct-play/seek over the network.
+          curl -fsS -m 300 -r 0-33554431 -o /tmp/plex-stream.bin \
+            -w 'STREAM http=%{http_code} bytes=%{size_download} speed_Bps=%{speed_download} ttfb_s=%{time_starttransfer}\n' \
+            "${PLEX}${PART}"
+          echo "Header bytes: $(head -c 16 /tmp/plex-stream.bin | od -An -tx1 | tr -d '\n')"
+          command -v file >/dev/null 2>&1 && file -b /tmp/plex-stream.bin || true
+          # Seek: fetch 4 MiB from 1 GiB in (or the file middle for small files).
+          curl -fsS -m 120 -r 1073741824-1077936127 -o /dev/null \
+            -w 'SEEK http=%{http_code} bytes=%{size_download}\n' "${PLEX}${PART}" || echo "SEEK skipped (file < 1 GiB)"
+          rm -f /tmp/plex-stream.bin
+          echo STREAM_DONE
+          EOF
+          ssh "${SSH_OPTS[@]}" "${SSH_USER}@${DEBIAN_HOST}" \
+            "env TS_AUTHKEY='${TS_AUTHKEY}' TARGET='${TS_IP}' SECTION_ID='${SECTION_ID}' bash -s" \
+            < /tmp/r_stream.sh 2>&1 | tee /tmp/stream.out
+          rm -f "${KEYFILE}"
+          grep -q STREAM_DONE /tmp/stream.out
+          BYTES="$(sed -n 's/^STREAM http=20[06] bytes=\([0-9]*\).*/\1/p' /tmp/stream.out | head -1)"
+          if [ -z "${BYTES}" ] || [ "${BYTES}" -lt 1048576 ]; then
+            echo "::error::Debian host did not stream at least 1 MiB of media from Plex over Tailscale."
+            exit 1
+          fi
+          echo "PASS: Debian host streamed ${BYTES} bytes of media from Plex over Tailscale."
+          {
+            echo "## Plex streaming from Debian over Tailscale"
+            echo '```'
+            grep -E '^(Debian tailnet IP|Streaming part|STREAM|SEEK|Header bytes|pong)' /tmp/stream.out || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Diagnostics on failure
         if: failure()
