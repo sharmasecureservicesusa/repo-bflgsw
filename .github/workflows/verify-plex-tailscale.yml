@@ -1,0 +1,253 @@
+name: Verify - Plex over Tailscale (Debian host)
+
+# External functional verification of Plex over the Tailscale VPN.
+#
+# Flow:
+#   1. SSH into the user-provided headless Debian host using the org secret
+#      SSH_PRIVATE_KEY (first candidate user that authenticates wins).
+#   2. Recon the host (OS, tailscale, k8s/docker/plex presence, listeners).
+#   3. Install Tailscale if missing and authenticate with the org secret
+#      TAILSCALE_SETUP_AUTH_KEY (skipped if already up).
+#   4. Discover tailnet peers and probe Plex (:32400/identity) on every peer
+#      plus optional extra host:port targets (e.g. an E2E runner node).
+#   5. For every hit: dump /identity XML, check /web, tailscale ping.
+#
+# Security notes:
+#   - All external input flows through env vars; no ${{ }} inside run scripts.
+#   - Host key checking is disabled for this one-shot verification against a
+#     user-specified host (TOFU not practical on ephemeral runners).
+#   - Secrets are never echoed; GitHub masks them if they ever hit the log.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ssh_host:
+        description: 'Headless Debian host to SSH into'
+        required: false
+        default: '43.173.97.135'
+      ssh_port:
+        description: 'SSH port'
+        required: false
+        default: '22'
+      ssh_users:
+        description: 'Space-separated candidate SSH users (first that authenticates wins)'
+        required: false
+        default: 'root debian admin ubuntu'
+      tailscale_hostname:
+        description: 'Hostname to register the Debian host under in the tailnet'
+        required: false
+        default: 'plexkubedev-debian'
+      extra_probes:
+        description: 'Optional space-separated host[:port] targets to probe for Plex beyond tailnet peers'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-plex-debian
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: SSH + Tailscale + Plex discovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SSH_HOST: ${{ inputs.ssh_host || '43.173.97.135' }}
+      SSH_PORT: ${{ inputs.ssh_port || '22' }}
+      SSH_USERS: ${{ inputs.ssh_users || 'root debian admin ubuntu' }}
+      TS_HOSTNAME: ${{ inputs.tailscale_hostname || 'plexkubedev-debian' }}
+      EXTRA_PROBES: ${{ inputs.extra_probes }}
+    steps:
+      - name: Prepare SSH key from org secret
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SSH_PRIVATE_KEY:-}" ]; then
+            echo "::error::Org secret SSH_PRIVATE_KEY is empty or not visible to this repository."
+            exit 1
+          fi
+          install -d -m 700 "${RUNNER_TEMP}/ssh"
+          KEYFILE="${RUNNER_TEMP}/ssh/debian_key"
+          install -m 600 /dev/null "${KEYFILE}"
+          printf '%s\n' "${SSH_PRIVATE_KEY}" | sed 's/\r$//' > "${KEYFILE}"
+          chmod 600 "${KEYFILE}"
+          if ! ssh-keygen -y -f "${KEYFILE}" > /dev/null 2>&1; then
+            echo "::error::SSH_PRIVATE_KEY does not parse as an OpenSSH private key."
+            exit 1
+          fi
+          {
+            echo "KEYFILE=${KEYFILE}"
+            echo "SSH_BINDIR=${RUNNER_TEMP}/ssh"
+          } >> "$GITHUB_ENV"
+          cat > "${RUNNER_TEMP}/ssh/dsh" <<'EOF'
+          #!/bin/sh
+          # ssh wrapper: key, port and hardened options come from env
+          exec ssh -i "$KEYFILE" -p "$SSH_PORT" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o ConnectTimeout=10 -o ServerAliveInterval=15 \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+            -o LogLevel=ERROR "$@"
+          EOF
+          chmod 700 "${RUNNER_TEMP}/ssh/dsh"
+
+      - name: Open SSH session (try candidate users)
+        run: |
+          set -euo pipefail
+          SSH_USER=""
+          for u in ${SSH_USERS}; do
+            echo "Trying ${u}@${SSH_HOST}:${SSH_PORT} ..."
+            if "${SSH_BINDIR}/dsh" "${u}@${SSH_HOST}" 'echo __SSH_OK__' 2>/dev/null | grep -q __SSH_OK__; then
+              SSH_USER="${u}"
+              break
+            fi
+          done
+          if [ -z "${SSH_USER}" ]; then
+            echo "::error::Could not SSH to ${SSH_HOST}:${SSH_PORT} with any candidate user of: ${SSH_USERS}"
+            exit 1
+          fi
+          echo "Authenticated as ${SSH_USER}@${SSH_HOST}"
+          {
+            echo "SSH_USER=${SSH_USER}"
+          } >> "$GITHUB_ENV"
+
+      - name: Recon the Debian host
+        run: |
+          set -euo pipefail
+          cat > /tmp/r_recon.sh <<'EOF'
+          echo "=== OS ==="
+          uname -a
+          grep -E '^(PRETTY_NAME|VERSION_CODENAME)=' /etc/os-release || true
+          echo "=== identity ==="
+          id
+          echo "=== tailscale ==="
+          if command -v tailscale >/dev/null 2>&1; then
+            tailscale version || true
+            tailscale status 2>&1 | head -20 || echo "(not authenticated/running)"
+          else
+            echo "tailscale: NOT INSTALLED"
+          fi
+          echo "=== kubernetes ==="
+          for c in kubectl k3s k3d microk8s; do
+            if command -v "$c" >/dev/null 2>&1; then
+              echo "found: $c ($(command -v "$c"))"
+              "$c" version --client 2>/dev/null || "$c" version 2>/dev/null || true
+            fi
+          done
+          systemctl is-active k3s 2>/dev/null && echo "k3s service: active" || true
+          ls /etc/rancher/k3s/k3s.yaml 2>/dev/null || true
+          echo "=== containers / plex ==="
+          command -v docker >/dev/null 2>&1 && docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Ports}}' 2>/dev/null || echo "docker: not installed"
+          systemctl is-active plexmediaserver 2>/dev/null && echo "plexmediaserver service: active" || true
+          echo "=== listeners ==="
+          ss -tln 2>/dev/null | head -30 || netstat -tln 2>/dev/null | head -30 || true
+          echo "=== addresses ==="
+          ip -brief addr 2>/dev/null || true
+          echo "RECON_DONE"
+          EOF
+          "${SSH_BINDIR}/dsh" "${SSH_USER}@${SSH_HOST}" 'bash -s' < /tmp/r_recon.sh | tee /tmp/recon.out
+          grep -q RECON_DONE /tmp/recon.out
+
+      - name: Install and authenticate Tailscale (if needed)
+        env:
+          TS_AUTHKEY: ${{ secrets.TAILSCALE_SETUP_AUTH_KEY }}
+        run: |
+          set -euo pipefail
+          cat > /tmp/r_ts.sh <<'EOF'
+          set -eu
+          echo "=== tailscale setup ==="
+          if ! command -v tailscale >/dev/null 2>&1; then
+            echo "installing tailscale..."
+            curl -fsSL https://tailscale.com/install.sh | sh
+          fi
+          tailscale version
+          if tailscale status >/dev/null 2>&1; then
+            echo "tailscaled already running and authenticated - skipping login"
+          else
+            if [ -z "${TS_AUTHKEY:-}" ]; then
+              echo "::error::TAILSCALE_SETUP_AUTH_KEY (org secret) is empty or not visible."
+              exit 3
+            fi
+            if [ "$(id -u)" != "0" ]; then SUDO="sudo"; else SUDO=""; fi
+            $SUDO tailscale up --authkey="${TS_AUTHKEY}" --hostname="${TS_HOSTNAME}" --accept-dns=false
+            unset TS_AUTHKEY
+          fi
+          echo "=== this node ==="
+          echo "SELF_TS_IP=$(tailscale ip -4)"
+          tailscale status | head -40 || true
+          echo "TS_DONE"
+          EOF
+          # authkey reaches the remote script through the environment only
+          "${SSH_BINDIR}/dsh" "${SSH_USER}@${SSH_HOST}" \
+            "env TS_AUTHKEY='${TS_AUTHKEY}' TS_HOSTNAME='${TS_HOSTNAME}' bash -s" \
+            < /tmp/r_ts.sh 2>&1 | sed -E 's/(tskey-auth-[A-Za-z0-9]+)-[A-Za-z0-9]+/\1-<redacted>/g' | tee /tmp/ts.out
+          grep -q TS_DONE /tmp/ts.out
+          SELF_IP="$(sed -n 's/^SELF_TS_IP=//p' /tmp/ts.out | head -1)"
+          if [ -n "${SELF_IP}" ]; then
+            echo "SELF_TS_IP=${SELF_IP}" >> "$GITHUB_ENV"
+            echo "Debian host joined tailnet as ${TS_HOSTNAME} (${SELF_IP})"
+          fi
+
+      - name: Discover tailnet peers and probe Plex
+        run: |
+          set -euo pipefail
+          cat > /tmp/r_probe.sh <<'EOF'
+          set -u
+          SELF_IP="$(tailscale ip -4 2>/dev/null || true)"
+          # candidate targets: self + all v4 peer IPs + optional extra host[:port]
+          TARGETS="$SELF_IP $(tailscale status 2>/dev/null | awk '$1 ~ /^100\./ {print $1}') ${EXTRA_PROBES:-}"
+          HITS=""
+          for t in $TARGETS; do
+            case "$t" in
+              *:*) ip="${t%%:*}"; port="${t##*:}" ;;
+              *)   ip="$t"; port="32400" ;;
+            esac
+            [ -z "$ip" ] && continue
+            code="$(curl -s -m 4 -o /tmp/ident.xml -w '%{http_code}' "http://$ip:$port/identity" 2>/dev/null || echo 000)"
+            echo "PROBE $ip:$port /identity -> HTTP $code"
+            if [ "$code" = "200" ]; then
+              ver="$(grep -o 'version="[^"]*"' /tmp/ident.xml | head -1 || true)"
+              mid="$(grep -o 'machineIdentifier="[^"]*"' /tmp/ident.xml | head -1 || true)"
+              echo "PLEX_HIT ip=$ip port=$port $ver $mid"
+              HITS="$HITS $ip:$port"
+              wcode="$(curl -s -m 6 -o /dev/null -w '%{http_code}' "http://$ip:$port/web" 2>/dev/null || echo 000)"
+              echo "PROBE $ip:$port /web -> HTTP $wcode"
+              echo "TSPING $(tailscale ping --timeout 3s --c 1 "$ip" 2>&1 | tail -1 || echo '(ping failed)')"
+              echo "IDENTITY_XML_BEGIN"
+              head -c 1200 /tmp/ident.xml
+              echo
+              echo "IDENTITY_XML_END"
+            fi
+          done
+          if [ -n "$HITS" ]; then
+            echo "RESULT: PLEX_FOUND$HITS"
+          else
+            echo "RESULT: NO_PLEX_FOUND"
+          fi
+          echo "PROBE_DONE"
+          EOF
+          "${SSH_BINDIR}/dsh" "${SSH_USER}@${SSH_HOST}" \
+            "env EXTRA_PROBES='${EXTRA_PROBES}' bash -s" \
+            < /tmp/r_probe.sh | tee /tmp/probe.out
+          grep -q PROBE_DONE /tmp/probe.out
+
+      - name: Verification summary
+        if: always()
+        run: |
+          {
+            echo "## Plex-over-Tailscale verification (Debian host ${SSH_HOST})"
+            echo ""
+            echo "- SSH user: \`${SSH_USER:-<none>}\`"
+            echo "- Debian host Tailscale IP: \`${SELF_TS_IP:-<unknown>}\`"
+            echo ""
+            echo '```'
+            grep -E '^(PLEX_HIT|PROBE |TSPING|RESULT:|=== )' /tmp/recon.out /tmp/ts.out /tmp/probe.out 2>/dev/null || echo "(no probe output captured)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if grep -q 'RESULT: PLEX_FOUND' /tmp/probe.out 2>/dev/null; then
+            echo "PASS: Plex endpoint(s) reachable over Tailscale."
+          elif [ -f /tmp/probe.out ]; then
+            echo "NOTE: No Plex endpoint found on the tailnet yet. If the E2E/CD deployment has not run, dispatch it, then re-run this workflow with extra_probes=<runner-ts-ip>:32400."
+          fi

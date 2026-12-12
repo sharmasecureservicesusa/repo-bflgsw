@@ -24,10 +24,17 @@ LABEL org.opencontainers.image.title="plexkubedev-storage-sidecar" \
 # Runtime deps:
 #   ca-certificates : TLS for S4/S3 endpoints
 #   fuse3           : FUSE3 support incl. fusermount3
-#   mergerfs        : unified local-write-layer + remote-mount overlay (pulls libfuse3)
 #   tzdata          : timezone data
 #   wget            : healthcheck against rclone metrics endpoint
-RUN apk --no-cache add ca-certificates fuse3 mergerfs tzdata wget
+RUN apk --no-cache add ca-certificates fuse3 tzdata wget
+
+# MergerFS: Alpine 3.21 has no mergerfs package, so install the upstream static
+# build (no libfuse3 runtime dependency). Pinned release + sha256 verification.
+RUN wget -qO /tmp/mergerfs.tgz https://github.com/trapexit/mergerfs/releases/download/2.42.0/mergerfs-2.42.0-static-linux_amd64.tar.gz \
+    && echo "0cf8692e1687c8a1140c714966c6f5f4b498a1537f1a0bef5665082ecb35fc12  /tmp/mergerfs.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/mergerfs.tgz -C / usr sbin \
+    && rm -f /tmp/mergerfs.tgz \
+    && chmod 0755 /usr/local/bin/mergerfs /sbin/mount.mergerfs
 
 # rclone binary from the pinned upstream image
 COPY --from=rclone-bin /usr/local/bin/rclone /usr/local/bin/rclone

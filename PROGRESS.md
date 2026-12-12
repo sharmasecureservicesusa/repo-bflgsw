@@ -84,9 +84,35 @@ built LAST and must be gated (manual / environment-protected).
 - Var: `PLEX_MEDIA_PATH` — chart `plex.mediaMountPath`
 - E2E workflow name: "E2E Stage 5 - Charmed Kubernetes Deployment Test"
 
+## E2E round (2026-12-12) — CI unblock, fixes applied
+- Trigger: user set CD_ENABLED=true (repo var) and asked to run the rest of
+  E2E testing. Stage 1 run 48928589007 + Stage 2 run 48928589049 (push main
+  2026-12-12T04:03Z) both FAILED; Stage 3 (workflow_run) correctly skipped.
+- ROOT CAUSE 1 (Stage 1 helm): `.gitignore` pattern `secret.yaml` silently
+  excluded `charts/plexkubedev/templates/secret.yaml` from the commit → CI
+  checkout lacked the template → `no template ... associated with "gotpl"`.
+  FIX: `.gitignore` negation `!charts/plexkubedev/templates/secret.yaml`.
+- ROOT CAUSE 2 (Stage 2 docker): Alpine 3.21 has NO `mergerfs` apk package →
+  `apk add mergerfs` fails. FIX: static tarball install from trapexit/mergerfs
+  release 2.42.0 (`mergerfs-2.42.0-static-linux_amd64.tar.gz`, sha256
+  0cf8692e1687c8a1140c714966c6f5f4b498a1537f1a0bef5665082ecb35fc12, verified),
+  extracted via `tar -xzf ... -C / usr sbin`; static build needs no libfuse3.
+- LOCAL VALIDATION (all green): git check-ignore shows negation rule matching,
+  template file now untracked (will be committed); helm lint ×3 ci values OK;
+  helm template ×3 OK; entrypoint_test 53/53; healthcheck_test 6/6; docker
+  build smoke OK (25.5s) and in-image verify: mergerfs v2.42.0,
+  fusermount3 3.16.2, rclone v1.68.2, all binaries 0755, all dirs present.
+- STILL OPEN (not blockers for E2E): `KUBE_CONFIG_DATA` secret missing (repo
+  AND org level checked) → CD Stage 4 cannot run until user adds it; org var
+  `PLEX_MEDIA_PATH` is visibility `private` → invisible to this public repo
+  (CD Stage 4 would get empty value; e2e falls back to /media — fine).
+- NEXT: user commits/pushes these 2 fixes + secret.yaml template → CI green →
+  dispatch e2e-charmed.yml (chart_source=ghcr) → monitor to completion.
+
 ## Current Phase
 → ALL PHASES DONE — task complete (Phase 6 validation re-run green 2026-12-11).
-  (Phase 5 fully complete — see Phase 5 checklist below)
+  E2E round in progress: CI-unblock fixes applied & validated locally, awaiting
+  user commit/push, then dispatch E2E (see E2E round section above).
 
 ## Phase 3 checklist (chart files) — ALL DONE
 - [x] Chart.yaml  - [x] values.yaml  - [x] values.schema.json  - [x] .helmignore
