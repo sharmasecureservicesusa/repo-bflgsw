@@ -1,0 +1,20 @@
+## CI permutation 2 (per newfeatures.md): NVIDIA GPU + LoadBalancer + Ingress
+## disabled. Exercises GPU resource/env/runtimeClassName injection, the
+## LoadBalancer service shape (loadBalancerIP + externalTrafficPolicy) and the
+## GDM discovery ports.
+gpu:
+  enabled: true
+  vendor: nvidia
+  count: 1
+  runtimeClassName: nvidia
+
+service:
+  type: LoadBalancer
+  port: 32400
+  loadBalancerIP: 203.0.113.10
+  externalTrafficPolicy: Local
+  discovery:
+    enabled: true
+
+ingress:
+  enabled: false

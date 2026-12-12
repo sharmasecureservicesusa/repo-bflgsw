@@ -1,0 +1,291 @@
+suite: Deployment
+templates:
+  # configmap.yaml and secret.yaml must be loaded so the deployment's
+  # checksum annotations (which include their rendered content) can resolve.
+  - deployment.yaml
+  - configmap.yaml
+  - secret.yaml
+tests:
+  - it: renders the default CPU-only deployment
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    asserts:
+      - equal:
+          path: spec.replicas
+          value: 1
+      - equal:
+          path: spec.strategy.type
+          value: Recreate
+      - equal:
+          path: spec.template.spec.serviceAccountName
+          value: RELEASE-NAME-plexkubedev
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+      - exists:
+          path: metadata.annotations.checksum/config
+      - exists:
+          path: metadata.annotations.checksum/secret
+      - notExists:
+          path: spec.template.spec.runtimeClassName
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: storage
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.privileged
+          value: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: RCLONE_REMOTE_NAME
+            value: s4
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: VFS_CACHE_MODE
+            value: full
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: VFS_CACHE_MAX_SIZE
+            value: 30G
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MERGERFS_MOUNT_POINT
+            value: /mnt/media
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: MERGERFS_EXTRA_ARGS
+            value: ""
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].secretRef.name
+          value: RELEASE-NAME-plexkubedev-s4
+      - equal:
+          path: spec.template.spec.containers[0].startupProbe.exec.command
+          value: ["/bin/sh", "/usr/local/bin/healthcheck.sh"]
+      - equal:
+          path: spec.template.spec.containers[0].livenessProbe.exec.command
+          value: ["/bin/sh", "/usr/local/bin/healthcheck.sh"]
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[0]
+          value:
+            name: cache
+            mountPath: /cache/vfs
+            subPath: vfs
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[1]
+          value:
+            name: cache
+            mountPath: /cache/local
+            subPath: local
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[2]
+          value:
+            name: media
+            mountPath: /mnt/media
+            mountPropagation: Bidirectional
+      - equal:
+          path: spec.template.spec.containers[1].command
+          value: ["/bin/bash", "/usr/local/bin/wait-for-media.sh"]
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: PLEX_MEDIA_MOUNT_PATH
+            value: /media
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: PLEX_MEDIA_WAIT_TIMEOUT
+            value: "300"
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: TZ
+            value: UTC
+      - equal:
+          path: spec.template.spec.containers[1].ports[0]
+          value:
+            name: plex
+            containerPort: 32400
+            protocol: TCP
+      - equal:
+          path: spec.template.spec.containers[1].startupProbe.httpGet
+          value:
+            path: /identity
+            port: plex
+      - equal:
+          path: spec.template.spec.containers[1].livenessProbe.httpGet
+          value:
+            path: /identity
+            port: plex
+      - equal:
+          path: spec.template.spec.containers[1].readinessProbe.httpGet
+          value:
+            path: /identity
+            port: plex
+      - equal:
+          path: spec.template.spec.containers[1].volumeMounts[0]
+          value:
+            name: config
+            mountPath: /config
+      - equal:
+          path: spec.template.spec.containers[1].volumeMounts[1]
+          value:
+            name: cache
+            mountPath: /transcode
+            subPath: transcode
+      - equal:
+          path: spec.template.spec.containers[1].volumeMounts[2]
+          value:
+            name: media
+            mountPath: /media
+            mountPropagation: HostToContainer
+      - equal:
+          path: spec.template.spec.containers[1].volumeMounts[3]
+          value:
+            name: scripts
+            mountPath: /usr/local/bin/wait-for-media.sh
+            subPath: wait-for-media.sh
+            readOnly: true
+      - equal:
+          path: spec.template.spec.volumes[0]
+          value:
+            name: media
+            emptyDir: {}
+      - equal:
+          path: spec.template.spec.volumes[1].persistentVolumeClaim.claimName
+          value: RELEASE-NAME-plexkubedev-cache
+      - equal:
+          path: spec.template.spec.volumes[2].persistentVolumeClaim.claimName
+          value: RELEASE-NAME-plexkubedev-config
+      - equal:
+          path: spec.template.spec.volumes[3].configMap.name
+          value: RELEASE-NAME-plexkubedev-scripts
+      - equal:
+          path: spec.template.spec.volumes[3].configMap.items[0]
+          value:
+            key: wait-for-media.sh
+            path: wait-for-media.sh
+
+  - it: injects NVIDIA GPU resources, env vars and runtime class
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    set:
+      gpu.enabled: true
+      gpu.vendor: nvidia
+      gpu.count: 1
+      gpu.runtimeClassName: nvidia
+    asserts:
+      - equal:
+          path: spec.template.spec.runtimeClassName
+          value: nvidia
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: NVIDIA_VISIBLE_DEVICES
+            value: all
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: NVIDIA_DRIVER_CAPABILITIES
+            value: compute,video,utility
+      - equal:
+          path: spec.template.spec.containers[1].resources
+          value:
+            requests:
+              nvidia.com/gpu: 1
+            limits:
+              nvidia.com/gpu: 1
+
+  - it: mounts /dev/dri for Intel GPUs without a runtime class
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    set:
+      gpu.enabled: true
+      gpu.vendor: intel
+      gpu.count: 1
+    asserts:
+      - notExists:
+          path: spec.template.spec.runtimeClassName
+      # env has exactly 3 base entries (mount path, wait timeout, TZ) — index
+      # 3 must NOT exist so no NVIDIA_* vars are appended.
+      - notExists:
+          path: spec.template.spec.containers[1].env[3]
+      - equal:
+          path: spec.template.spec.containers[1].resources
+          value:
+            requests:
+              gpu.intel.com/i915: 1
+            limits:
+              gpu.intel.com/i915: 1
+      - equal:
+          path: spec.template.spec.containers[1].volumeMounts[4]
+          value:
+            name: dri
+            mountPath: /dev/dri
+            readOnly: true
+      - equal:
+          path: spec.template.spec.volumes[4]
+          value:
+            name: dri
+            hostPath:
+              path: /dev/dri
+              type: Directory
+
+  - it: references an existing secret and skips its checksum annotation
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    set:
+      s4.existingSecret: custom-s4
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].envFrom[0].secretRef.name
+          value: custom-s4
+      - exists:
+          path: metadata.annotations.checksum/config
+      - notExists:
+          path: metadata.annotations.checksum/secret
+
+  - it: falls back to emptyDir volumes when persistence is disabled
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    set:
+      persistence.cache.enabled: false
+      persistence.config.enabled: false
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[1]
+          value:
+            name: cache
+            emptyDir: {}
+      - equal:
+          path: spec.template.spec.volumes[2]
+          value:
+            name: config
+            emptyDir: {}
+
+  - it: adds imagePullSecrets to the pod spec when configured
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    set:
+      imagePullSecrets:
+        - name: ghcr-regcred
+    asserts:
+      - equal:
+          path: spec.template.spec.imagePullSecrets
+          value:
+            - name: ghcr-regcred

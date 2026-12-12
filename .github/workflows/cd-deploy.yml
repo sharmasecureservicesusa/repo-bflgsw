@@ -1,0 +1,155 @@
+name: CD Stage 4 - Gated Deploy
+
+# Stage 4 (LAST): manual, gated Helm deployment of the published OCI chart to a
+# live Kubernetes cluster. Three gates must pass before anything deploys:
+#   1. vars.CD_ENABLED == 'true' (repository variable)
+#   2. environment: production (may require reviewers/approvals)
+#   3. explicit confirm input set to the literal string "deploy"
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type the word deploy to confirm the release'
+        required: true
+        default: ''
+      chart_version:
+        description: 'OCI chart version (empty = latest)'
+        required: false
+        default: ''
+      namespace:
+        description: 'Target namespace'
+        required: false
+        default: 'plex'
+      release_name:
+        description: 'Helm release name'
+        required: false
+        default: 'plex'
+      media_path:
+        description: 'Media mount path (empty = vars.PLEX_MEDIA_PATH or /media)'
+        required: false
+        default: ''
+      image_tag:
+        description: 'Storage sidecar image tag (empty = latest)'
+        required: false
+        default: ''
+      plex_claim:
+        description: 'Plex claim token (optional)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: cd-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy chart to cluster
+    if: vars.CD_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 40
+    env:
+      NS: ${{ inputs.namespace || 'plex' }}
+      RELEASE: ${{ inputs.release_name || 'plex' }}
+      MEDIA_PATH: ${{ inputs.media_path || vars.PLEX_MEDIA_PATH || '/media' }}
+      IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
+      CHART_VERSION: ${{ inputs.chart_version }}
+      PLEX_CLAIM: ${{ inputs.plex_claim }}
+    steps:
+      - name: Gate - confirm input must be exactly "deploy"
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "${CONFIRM}" != "deploy" ]; then
+            echo "::error::Confirmation failed. Re-run with input confirm=deploy to deploy."
+            exit 1
+          fi
+          echo "Deploy confirmed."
+
+      - name: Decode cluster kubeconfig
+        env:
+          KUBE_CONFIG_DATA: ${{ secrets.KUBE_CONFIG_DATA }}
+        run: |
+          echo "${KUBE_CONFIG_DATA}" | base64 -d > "${RUNNER_TEMP}/kubeconfig"
+          chmod 600 "${RUNNER_TEMP}/kubeconfig"
+          echo "KUBECONFIG=${RUNNER_TEMP}/kubeconfig" >> "$GITHUB_ENV"
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.19.0
+
+      - name: Ensure namespace exists
+        run: |
+          kubectl create namespace "${NS}" --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Upsert GHCR image pull secret
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          kubectl create secret docker-registry ghcr-regcred -n "${NS}" \
+            --docker-server=ghcr.io \
+            --docker-username="${GITHUB_ACTOR}" \
+            --docker-password="${GH_TOKEN}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Upsert Mega S4 credentials secret
+        env:
+          S4_ACCESS_KEY: ${{ secrets.S4_ACCESS_KEY }}
+          S4_SECRET_KEY: ${{ secrets.S4_SECRET_KEY }}
+          S4_ENDPOINT_URL: ${{ secrets.S4_ENDPOINT_URL }}
+          S4_MEDIA_BUCKET: ${{ secrets.S4_MEDIA_BUCKET }}
+        run: |
+          kubectl create secret generic plex-s4 -n "${NS}" \
+            --from-literal=S4_ACCESS_KEY="${S4_ACCESS_KEY}" \
+            --from-literal=S4_SECRET_KEY="${S4_SECRET_KEY}" \
+            --from-literal=S4_ENDPOINT_URL="${S4_ENDPOINT_URL}" \
+            --from-literal=S4_MEDIA_BUCKET="${S4_MEDIA_BUCKET}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Compute chart reference
+        run: |
+          REPO_LC="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          echo "CHART_REF=oci://ghcr.io/${REPO_LC}/plexkubedev" >> "$GITHUB_ENV"
+
+      - name: Log Helm in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printenv GH_TOKEN | helm registry login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Deploy chart (helm upgrade --install)
+        run: |
+          set -euo pipefail
+          VERSION_ARGS=()
+          if [ -n "${CHART_VERSION:-}" ]; then
+            VERSION_ARGS=(--version "${CHART_VERSION}")
+          fi
+          SET_ARGS=(
+            --set "imagePullSecrets[0].name=ghcr-regcred"
+            --set "s4.existingSecret=plex-s4"
+            --set "plex.mediaMountPath=${MEDIA_PATH}"
+            --set "storage.image.tag=${IMAGE_TAG}"
+          )
+          if [ -n "${PLEX_CLAIM:-}" ]; then
+            SET_ARGS+=(--set "plex.claim=${PLEX_CLAIM}")
+          fi
+          echo "Deploying ${CHART_REF} to namespace ${NS} (release ${RELEASE})..."
+          helm upgrade --install "${RELEASE}" "${CHART_REF}" \
+            --namespace "${NS}" --create-namespace \
+            --wait --timeout 20m \
+            "${VERSION_ARGS[@]}" "${SET_ARGS[@]}"
+
+      - name: Run chart tests
+        run: helm test "${RELEASE}" -n "${NS}"
+
+      - name: Deployment summary
+        if: always()
+        run: |
+          kubectl get pods -n "${NS}" -o wide || true
+          kubectl get svc -n "${NS}" -o wide || true

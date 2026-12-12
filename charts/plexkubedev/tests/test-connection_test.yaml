@@ -1,0 +1,30 @@
+suite: Test Connection
+templates:
+  - tests/test-connection.yaml
+tests:
+  - it: runs a hook test pod against the service identity endpoint
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: kind
+          value: Pod
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-plexkubedev-test-connection
+      # Hook annotation keys contain dots/slashes — quoted bracket syntax.
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: test
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+      - equal:
+          path: spec.restartPolicy
+          value: Never
+      - equal:
+          path: spec.containers[0].image
+          value: busybox:1.36
+      - equal:
+          path: spec.containers[0].args[0]
+          value: http://RELEASE-NAME-plexkubedev:32400/identity

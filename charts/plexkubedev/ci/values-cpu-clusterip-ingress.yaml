@@ -1,0 +1,31 @@
+## CI permutation 1 (per newfeatures.md): CPU-only + ClusterIP + Ingress enabled.
+## Exercises the ingress template (annotations, TLS), ClusterIP service shape
+## and plex resource rendering without any GPU settings.
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  hosts:
+    - host: plex.ci.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: plex-ci-tls
+      hosts:
+        - plex.ci.example.com
+
+plex:
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "4"
+      memory: 8Gi
+
+service:
+  type: ClusterIP
+  port: 32400

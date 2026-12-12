@@ -1,0 +1,147 @@
+name: CI Stage 3 - Publish to GHCR
+
+# Stage 3 (the CI pipeline endpoint): publish the verified Docker image and the
+# OCI Helm chart to ghcr.io. Runs only after BOTH Stage 1 and Stage 2 have
+# completed successfully for the same commit; pull-request runs never publish.
+
+on:
+  workflow_run:
+    workflows:
+      - CI Stage 1 - Lint and Unit Test
+      - CI Stage 2 - Build and Structure Test
+    types: [completed]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ci-publish-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Verify gates and publish artifacts
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+    steps:
+      - name: Verify both CI stages succeeded on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ok=1
+          for wf in "CI Stage 1 - Lint and Unit Test" "CI Stage 2 - Build and Structure Test"; do
+            concl="$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$HEAD_SHA" \
+              --workflow "$wf" --status completed --json conclusion \
+              --jq '.[0].conclusion // "missing"')"
+            echo "Stage '${wf}' on ${HEAD_SHA}: ${concl}"
+            if [ "$concl" != "success" ]; then
+              echo "::error::Gate failed - '${wf}' conclusion is '${concl}' for ${HEAD_SHA}"
+              ok=0
+            fi
+          done
+          [ "$ok" -eq 1 ]
+
+      - name: Checkout verified commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Compute image tags and chart versions
+        run: |
+          set -euo pipefail
+          REPO_LC="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          echo "REPO_LC=${REPO_LC}" >> "$GITHUB_ENV"
+          SHORT_SHA="${HEAD_SHA:0:7}"
+
+          case "$HEAD_BRANCH" in
+            v*)
+              VERSION="${HEAD_BRANCH#v}"
+              MAJOR_MINOR="${VERSION%.*}"
+              {
+                echo "IMAGE_TAGS<<EOF"
+                echo "ghcr.io/${REPO_LC}:${VERSION}-${MAJOR_MINOR}-sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:${VERSION}"
+                echo "ghcr.io/${REPO_LC}:sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:latest"
+                echo "EOF"
+              } >> "$GITHUB_ENV"
+              CHART_VERSION="${VERSION}"
+              APP_VERSION="${VERSION}"
+              ;;
+            main)
+              {
+                echo "IMAGE_TAGS<<EOF"
+                echo "ghcr.io/${REPO_LC}:main-sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:latest"
+                echo "EOF"
+              } >> "$GITHUB_ENV"
+              CHART_BASE="$(awk '/^version:/ {print $2; exit}' charts/plexkubedev/Chart.yaml)"
+              CHART_VERSION="${CHART_BASE}-sha-${SHORT_SHA}"
+              APP_VERSION="main-sha-${SHORT_SHA}"
+              ;;
+            *)
+              echo "::error::Unsupported head_branch '${HEAD_BRANCH}' for publish"
+              exit 1
+              ;;
+          esac
+          echo "CHART_VERSION=${CHART_VERSION}" >> "$GITHUB_ENV"
+          echo "APP_VERSION=${APP_VERSION}" >> "$GITHUB_ENV"
+          echo "Short SHA: ${SHORT_SHA}; chart ${CHART_VERSION}; app ${APP_VERSION}"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push verified image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          platforms: linux/amd64
+          tags: ${{ env.IMAGE_TAGS }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.19.0
+
+      - name: Log Helm in to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printenv GH_TOKEN | helm registry login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Package chart
+        run: |
+          helm package charts/plexkubedev --version "${CHART_VERSION}" --app-version "${APP_VERSION}"
+
+      - name: Push OCI chart to GHCR
+        run: |
+          helm push "plexkubedev-${CHART_VERSION}.tgz" "oci://ghcr.io/${REPO_LC}"
+
+      - name: Publish summary
+        run: |
+          {
+            echo "### Published artifacts (ghcr.io)"
+            echo ""
+            echo "**Image tags:**"
+            printf '%s\n' "${IMAGE_TAGS}" | sed 's/^/- /'
+            echo ""
+            echo "**OCI chart:** ghcr.io/${REPO_LC}/plexkubedev ${CHART_VERSION} (appVersion: ${APP_VERSION})"
+          } >> "$GITHUB_STEP_SUMMARY"

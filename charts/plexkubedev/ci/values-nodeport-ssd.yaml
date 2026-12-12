@@ -1,0 +1,23 @@
+## CI permutation 3 (per newfeatures.md): NodePort + custom 30Gi SSD
+## StorageClass. Exercises the NodePort service shape (fixed nodePort, DLNA
+## ports) and quoted storageClassName handling on both PVCs.
+service:
+  type: NodePort
+  port: 32400
+  nodePort: 32400
+  externalTrafficPolicy: Local
+  dlna:
+    enabled: true
+
+persistence:
+  cache:
+    enabled: true
+    size: 30Gi
+    storageClass: fast-ssd
+  config:
+    enabled: true
+    size: 10Gi
+    storageClass: fast-ssd
+
+ingress:
+  enabled: false

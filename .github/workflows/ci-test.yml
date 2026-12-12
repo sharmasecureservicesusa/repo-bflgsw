@@ -1,0 +1,126 @@
+name: CI Stage 1 - Lint and Unit Test
+
+# Stage 1 of the CI pipeline: static analysis, unit tests and chart validation.
+# Stage 2 (ci-build.yml) builds the image; Stage 3 (ci-publish.yml) publishes
+# to GHCR only after both stages succeed on the same commit.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'PROGRESS.md'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'PROGRESS.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: Shell lint and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Ensure shellcheck is installed
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y shellcheck
+          fi
+          shellcheck --version
+
+      - name: Shellcheck storage scripts
+        run: shellcheck -x scripts/*.sh
+
+      - name: Syntax check all shell scripts
+        run: |
+          fail=0
+          for f in scripts/*.sh tests/*.sh; do
+            echo "sh -n $f"
+            if ! sh -n "$f"; then
+              fail=1
+            fi
+          done
+          exit "$fail"
+
+      - name: Entrypoint unit tests
+        run: sh tests/entrypoint_test.sh
+
+      - name: Healthcheck unit tests
+        run: sh tests/healthcheck_test.sh
+
+  chart-lint:
+    name: Helm lint and unittest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.19.0
+
+      - name: Helm lint
+        run: helm lint charts/plexkubedev
+
+      - name: Install helm-unittest plugin
+        run: helm plugin install https://github.com/helm-unittest/helm-unittest.git --version 0.8.1
+
+      - name: Helm unittest
+        run: helm unittest charts/plexkubedev
+
+  chart-template:
+    name: Render and validate (${{ matrix.values }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        values:
+          - values-cpu-clusterip-ingress
+          - values-gpu-loadbalancer
+          - values-nodeport-ssd
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.19.0
+
+      - name: Render chart with permutation values
+        run: |
+          helm template "ci-${{ matrix.values }}" charts/plexkubedev \
+            -f "charts/plexkubedev/ci/${{ matrix.values }}.yaml" > rendered.yaml
+
+      - name: Install kubeconform
+        run: |
+          curl -fsSL -o /tmp/kubeconform.tar.gz \
+            https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+          tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
+          chmod +x /tmp/kubeconform
+
+      - name: Validate rendered manifests
+        run: /tmp/kubeconform -strict -ignore-missing-schemas -summary rendered.yaml

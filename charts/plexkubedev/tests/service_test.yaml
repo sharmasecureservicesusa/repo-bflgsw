@@ -1,0 +1,104 @@
+suite: Service
+templates:
+  - service.yaml
+tests:
+  - it: defaults to ClusterIP with only the Plex port
+    asserts:
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-plexkubedev
+      - equal:
+          path: spec.type
+          value: ClusterIP
+      - equal:
+          path: spec.sessionAffinity
+          value: None
+      - equal:
+          path: spec.ports[0]
+          value:
+            name: plex
+            port: 32400
+            targetPort: plex
+            protocol: TCP
+      - notExists:
+          path: spec.ports[0].nodePort
+      - notExists:
+          path: spec.externalTrafficPolicy
+      - notExists:
+          path: spec.loadBalancerIP
+      - lengthEqual:
+          path: spec.ports
+          count: 1
+
+  - it: exposes a fixed loadBalancerIP with Local external traffic policy
+    set:
+      service.type: LoadBalancer
+      service.loadBalancerIP: 203.0.113.10
+      service.externalTrafficPolicy: Local
+    asserts:
+      - equal:
+          path: spec.type
+          value: LoadBalancer
+      - equal:
+          path: spec.loadBalancerIP
+          value: 203.0.113.10
+      - equal:
+          path: spec.externalTrafficPolicy
+          value: Local
+      - notExists:
+          path: spec.ports[0].nodePort
+
+  - it: publishes discovery, DLNA and extra ports on NodePort
+    set:
+      service.type: NodePort
+      service.nodePort: 32400
+      service.discovery.enabled: true
+      service.dlna.enabled: true
+      service.extraPorts:
+        - name: https
+          port: 8443
+    asserts:
+      - equal:
+          path: spec.type
+          value: NodePort
+      - equal:
+          path: spec.ports[0].nodePort
+          value: 32400
+      - contains:
+          path: spec.ports
+          content:
+            name: gdm-32410
+            port: 32410
+            targetPort: 32410
+            protocol: UDP
+      - contains:
+          path: spec.ports
+          content:
+            name: gdm-32414
+            port: 32414
+            targetPort: 32414
+            protocol: UDP
+      - contains:
+          path: spec.ports
+          content:
+            name: dlna-udp
+            port: 1900
+            targetPort: 1900
+            protocol: UDP
+      - contains:
+          path: spec.ports
+          content:
+            name: dlna-tcp
+            port: 32469
+            targetPort: 32469
+            protocol: TCP
+      - contains:
+          path: spec.ports
+          content:
+            name: https
+            port: 8443
+            targetPort: 8443
+            protocol: TCP
+      - lengthEqual:
+          path: spec.ports
+          count: 8

@@ -1,0 +1,24 @@
+suite: ConfigMap
+templates:
+  - configmap.yaml
+tests:
+  - it: ships the wait-for-media script
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-plexkubedev-scripts
+      # The data key "wait-for-media.sh" contains a dot — address it with
+      # quoted bracket syntax instead of a dot-separated path.
+      - exists:
+          path: data["wait-for-media.sh"]
+      - matchRegex:
+          path: data["wait-for-media.sh"]
+          pattern: "exec /init"
+      - matchRegex:
+          path: data["wait-for-media.sh"]
+          pattern: "proc/mounts"
+      - matchRegex:
+          path: data["wait-for-media.sh"]
+          pattern: "PLEX_MEDIA_WAIT_TIMEOUT"

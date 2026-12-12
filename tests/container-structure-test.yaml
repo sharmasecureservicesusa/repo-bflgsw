@@ -1,0 +1,68 @@
+# Container Structure Tests for the plexkubedev storage sidecar image
+# (rclone + mergerfs + fuse3 on alpine). Run with:
+#   container-structure-test test --image <image> --config tests/container-structure-test.yaml
+schemaVersion: "2.0.0"
+
+commandTests:
+  - name: rclone is installed and runnable
+    command: rclone
+    args: ["version"]
+    exitCode: 0
+
+  - name: mergerfs is installed and runnable
+    command: mergerfs
+    args: ["-v"]
+    exitCode: 0
+
+  - name: fuse3 mount helper is installed
+    command: fusermount3
+    args: ["--version"]
+    exitCode: 0
+
+fileExistenceTests:
+  - name: rclone binary
+    path: /usr/local/bin/rclone
+    shouldExist: true
+    permissions: -rwxr-xr-x
+
+  - name: entrypoint script
+    path: /usr/local/bin/entrypoint.sh
+    shouldExist: true
+    permissions: -rwxr-xr-x
+
+  - name: healthcheck script
+    path: /usr/local/bin/healthcheck.sh
+    shouldExist: true
+    permissions: -rwxr-xr-x
+
+  - name: wget for probes and hook tests
+    path: /usr/bin/wget
+    shouldExist: true
+
+  - name: local mergerfs layer directory
+    path: /cache/local
+    shouldExist: true
+    isDirectory: true
+
+  - name: vfs cache directory
+    path: /cache/vfs
+    shouldExist: true
+    isDirectory: true
+
+  - name: rclone remote mountpoint directory
+    path: /mnt/remote
+    shouldExist: true
+    isDirectory: true
+
+  - name: merged media mountpoint directory
+    path: /mnt/media
+    shouldExist: true
+    isDirectory: true
+
+metadataTest:
+  entrypoint: ["/usr/local/bin/entrypoint.sh"]
+  exposedPorts:
+    - "5572"
+  labels:
+    - key: org.opencontainers.image.title
+      value: plexkubedev-storage-sidecar

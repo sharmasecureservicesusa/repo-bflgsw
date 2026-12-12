@@ -18,9 +18,9 @@ built LAST and must be gated (manual / environment-protected).
 | 1 | Architecture overview & storage justification (docs/ARCHITECTURE.md) | DONE |
 | 2 | Dockerfile + entrypoint/mount/healthcheck scripts | DONE (unit tests 53/53 + 6/6 green) |
 | 3 | Helm chart `charts/plexkubedev/` | DONE (lint + template permutations green) |
-| 4 | Tests: container-structure-test.yaml, helm unittest matrix, ci values files | IN PROGRESS |
-| 5 | Workflows: ci-test.yml, ci-build.yml, ci-publish.yml, cd-deploy.yml (gated last) | PENDING |
-| 6 | README update + final local validation | PENDING |
+| 4 | Tests: container-structure-test.yaml, helm unittest matrix, ci values files | DONE (unittest 8 suites/22 tests green on plugin 0.8.1; CST + 3 ci values validated) |
+| 5 | Workflows: ci-test.yml, ci-build.yml, ci-publish.yml, cd-deploy.yml (gated last), e2e-charmed.yml | DONE (5 files written, YAML-validated, hardening review applied; ci-cd-ghcr.yml deleted) |
+| 6 | README update + final local validation | DONE (README rewritten; validation block green — 53/53 + 6/6 unit tests, helm lint 0 failed, helm template ×3, YAML 20 files, schema JSON OK; re-verified 2026-12-11) |
 
 ## Credentials & config names (USER-CONFIRMED — do not change)
 - GitHub **secrets** (on the remote repo `sharmasecureservicesusa/repo-bflgsw`):
@@ -47,18 +47,19 @@ built LAST and must be gated (manual / environment-protected).
 - Sidecar probes: `exec healthcheck.sh`; plex probes: `httpGet /identity:32400`.
 - Deployment strategy: `Recreate`.
 - Chart values schema: draft-07 with if/then (require endpointUrl+bucket when
-  `storage.s4.existingSecret` empty).
+  `s4.existingSecret` empty).
 - `existingSecret` + `existingClaim` supported for secret and both PVCs.
 - Legacy `k8s/` manifests left untouched (superseded by chart; noted in README).
-- Old monolithic `.github/workflows/ci-cd-ghcr.yml` replaced by 4 modular workflows
-  (DELETE it in Phase 5; GHCR login uses GITHUB_TOKEN).
+- Old monolithic `.github/workflows/ci-cd-ghcr.yml` DELETED (Phase 5); replaced by 5
+  modular workflows; GHCR login uses GITHUB_TOKEN.
 - Workflow names must be ASCII: "CI Stage 1 - Lint and Unit Test",
   "CI Stage 2 - Build and Structure Test", "CI Stage 3 - Publish to GHCR",
   "CD Stage 4 - Gated Deploy".
 - ci-publish: `workflow_run` trigger (both CI stages, `types: [completed]`), gate
   `event == 'push'` + verify both runs succeeded on same `head_sha` via `gh run list`;
   `github.ref` is default branch in workflow_run context → compute image tags manually
-  (tag `v*` → `{version}+{major.minor}+sha-<short>+latest`; main → `main+sha+latest`).
+  (tag `v*` → `{VERSION}`, `{VERSION}-{MAJOR.MINOR}-sha-<short>`, `sha-<short>`, `latest`; main → `main-sha-<short>`, `sha-<short>`, `latest`;
+  Docker/OCI tags cannot contain `+` → hyphens used).
   Chart push: `helm push <tgz> oci://ghcr.io/${{ github.repository }}`.
 - cd-deploy: `workflow_dispatch` inputs (`confirm=deploy` required, chartVersion,
   namespace=plex, releaseName=plex, optional mediaPath/imageTag/plexClaim with
@@ -66,9 +67,26 @@ built LAST and must be gated (manual / environment-protected).
   `environment: production`; kubeconfig from secret `KUBE_CONFIG_DATA`;
   S4 secret upsert via `kubectl create secret ... --dry-run=client -o yaml | kubectl apply -f -`;
   `helm upgrade --install oci://ghcr.io/${{ github.repository }}/plexkubedev --wait`.
+- e2e-charmed.yml (5th workflow, user-confirmed): `workflow_dispatch`; ubuntu-24.04-16core
+  runner (large hosted, user-specified) hosts Tailscale + LXD + Juju; bootstrap Charmed Kubernetes
+  (`juju deploy charmed-kubernetes` with 1 etcd + 1 worker overlay), deploy chart
+  (local or OCI from GHCR), verify pods/helm test/identity endpoint via localhost
+  AND tailscale IP port-forward; Tailscale OAuth primary
+  (TAILSCALE_OAUTH_CLIENT_ID/SECRET, tailscale/github-action@v4 (SHA-pinned), ephemeral node),
+  authkey fallback (TAILSCALE_SETUP_AUTH_KEY, 90-day expiry); LXD profile needs
+  `security.syscalls.intercept.fuse=true` + `mmount=true` for FUSE in containers;
+  S4 creds from GH secrets injected as plex-s4 K8s secret.
+
+## Credentials additions (user-confirmed)
+- Secrets: `TAILSCALE_OAUTH_CLIENT_ID`, `TAILSCALE_OAUTH_CLIENT_SECRET`,
+  `TAILSCALE_SETUP_AUTH_KEY` (90-day expiry — prefer OAuth, authkey as fallback)
+- Secrets: `S4_ENDPOINT_URL`, `S4_MEDIA_BUCKET` (in addition to ACCESS/SECRET keys)
+- Var: `PLEX_MEDIA_PATH` — chart `plex.mediaMountPath`
+- E2E workflow name: "E2E Stage 5 - Charmed Kubernetes Deployment Test"
 
 ## Current Phase
-→ Phase 4: helm-unittest specs, container-structure-test.yaml, ci values files
+→ ALL PHASES DONE — task complete (Phase 6 validation re-run green 2026-12-11).
+  (Phase 5 fully complete — see Phase 5 checklist below)
 
 ## Phase 3 checklist (chart files) — ALL DONE
 - [x] Chart.yaml  - [x] values.yaml  - [x] values.schema.json  - [x] .helmignore
@@ -90,17 +108,83 @@ Phase 3 validation results (helm v3.19.0):
 - NOTES.txt is NOT printed by `helm template` but IS syntax-validated by `helm lint`.
   `helm install --dry-run=client` needs cluster contact (fails locally) — skip.
 
+## Phase 5 checklist — ALL DONE
+5 workflow files in `.github/workflows/`; legacy `ci-cd-ghcr.yml` DELETED; all files
+YAML-validated via python `yaml.safe_load_all`; github-actions-hardening review RUN +
+findings APPLIED (injection / permissions / workflow_run audit CLEAN):
+- ci-test.yml "CI Stage 1 - Lint and Unit Test": push main/v* + PR (paths-ignore);
+  shellcheck -x; sh -n; entrypoint_test.sh (53) + healthcheck_test.sh (6);
+  helm lint; helm-unittest 0.8.1 (8 suites / 22 tests); helm template matrix ×3
+  ci values; kubeconform v0.8.0 -strict.
+- ci-build.yml "CI Stage 2 - Build and Structure Test": buildx type=gha cache +
+  load:true; container-structure-test v1.22.1 against built image; rclone smoke.
+- ci-publish.yml "CI Stage 3 - Publish to GHCR": `workflow_run` [completed] on both
+  CI stages; gate `event=='push' && conclusion=='success'`; verify both runs on same
+  head_sha via `gh run list`; checkout pinned head_sha; IMAGE_TAGS + CHART_VERSION
+  computed into GITHUB_ENV (v* → `{VERSION}`, `{VERSION}-{MAJOR.MINOR}-sha-SHORT`,
+  `sha-SHORT`, `latest`; main → `main-sha-SHORT`, `sha-SHORT`, `latest`); buildx push
+  linux/amd64 + OCI source label; helm package + helm push oci://ghcr.io/${REPO_LC}.
+- cd-deploy.yml "CD Stage 4 - Gated Deploy": NO checkout (deploys OCI chart, by
+  design → 6 checkout steps total across the 5 workflows); workflow_dispatch
+  (confirm input must literally be "deploy"); gate `vars.CD_ENABLED == 'true'`;
+  `environment: production`; KUBE_CONFIG_DATA base64 -d → RUNNER_TEMP chmod 600;
+  upsert ghcr-regcred + plex-s4; helm upgrade --install --wait --timeout 20m with
+  SET_ARGS (imagePullSecrets[0].name=ghcr-regcred, s4.existingSecret=plex-s4,
+  plex.mediaMountPath input||var, storage.image.tag, optional plex.claim); helm test;
+  summary if:always().
+- e2e-charmed.yml "E2E Stage 5 - Charmed Kubernetes Deployment Test":
+  workflow_dispatch inputs (chart_source local|ghcr, chart_version, image_tag,
+  juju_channel 3.5/stable, ck_channel 1.32/stable, tailscale_tags tag:ci);
+  runs-on ubuntu-24.04-16core (user-specified large hosted runner), timeout 120;
+  free disk pre-clean; Tailscale: OAuth (TAILSCALE_OAUTH_CLIENT_ID/SECRET, requires
+  `tags` input) primary continue-on-error → authkey fallback (TAILSCALE_SETUP_AUTH_KEY)
+  fails hard if both missing; tailscale status + TS_IP → GITHUB_ENV; LXD snap +
+  init --auto + lxdbr0 ipv6 none + fuse/mmount syscalls + usermod -aG lxd; juju snap
+  classic + `sg lxd -c "juju bootstrap localhost plex-e2e-ctrl --bootstrap-constraints
+  'mem=4G cores=2'"` + add-model plex-e2e; ck overlay (etcd/ckp/worker ×1) +
+  deploy --trust; python3 poll 2700s/30s (machines started, units+subordinates
+  juju-started, workload active); juju scp kubeconfig (control-plane/0:config,
+  fallback .kube/config); kubectl from dl.k8s.io stable-<CK major>; local-path
+  v0.0.38 + default-SC patch BEFORE helm install; NS + regcred + plex-s4; helm
+  login only if chart_source=ghcr; deploy local ./charts/plexkubedev or OCI;
+  pods ready 15m; helm test; media ls/df; port-forward svc/${RELEASE}-plexkubedev
+  curl /identity localhost (30×2s) AND via TS_IP --address + Tailnet URL;
+  diagnostics if:failure; sudo tailscale logout if:always().
+- Hardening remediation: all third-party actions SHA-pinned (verified via
+  git ls-remote, ^{}-peeled for annotated tags): actions/checkout
+  11d5960a326750d5838078e36cf38b85af677262 # v4; docker/setup-buildx-action
+  8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3; docker/build-push-action
+  10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6; docker/login-action
+  c94ce9fb468520275223c153574b00df6fe4bcc9 # v3; azure/setup-helm
+  1a275c3b69536ee54be43f2070a358922e12c8d4 # v4 (peeled annotated tag);
+  tailscale/github-action 064b10558093f38325e838ddea35486bdc6b1d5c # v4.
+  persist-credentials: false on all 6 checkout steps; .github/dependabot.yml added
+  (github-actions ecosystem, weekly) to keep the pins fresh.
+- BUG FIXED (this session): cd-deploy.yml + e2e-charmed.yml SET_ARGS used
+  storage.s4.existingSecret (nonexistent — chart key is TOP-LEVEL s4.*) →
+  corrected to s4.existingSecret=plex-s4; also runs-on of e2e changed to
+  ubuntu-24.04-16core (user-specified). Verified vs values.schema.json if/then
+  (targets top-level s4) + helm template renders.
+- Accepted INFO (by design, ephemeral hosted runners): secrets passed via env/argv;
+  tailscale_tags dispatch input usable only by write-access dispatcher; helm login
+  uses --password-stdin; kubeconfig chmod 600 in RUNNER_TEMP.
+
 ## Next Steps (resumption pointers)
-1. Finish Phase 3 chart files (checklist above). Plex image: `plexinc/plexmediaserver:latest`
-   (`plex.image.*`); sidecar image `storage.image.*` (default ghcr.io/sharmasecureservicesusa/repo-bflgsw).
-2. Phase 4: helm-unittest specs under `charts/plexkubedev/tests/` (deployment default/no-GPU,
-   nvidia, intel, existingSecret; service ClusterIP/LB/NodePort+discovery+DLNA+extraPorts;
-   ingress on/off; storage PVC sizes/SC; secret create/skip) covering the 3 spec-mandated
-   permutations; `tests/container-structure-test.yaml`; `charts/plexkubedev/ci/values-*.yaml` (3 files).
-3. Phase 5: 4 workflow files; delete `.github/workflows/ci-cd-ghcr.yml`.
-4. Phase 6: README rewrite (secrets table: S4_ACCESS_KEY, S4_SECRET_KEY, S4_ENDPOINT_URL,
-   S4_MEDIA_BUCKET, KUBE_CONFIG_DATA; vars: PLEX_MEDIA_PATH, CD_ENABLED; legacy k8s/ note),
-   run local validations listed below, mark all phases DONE.
+1. ~~Phases 3-4~~ DONE (see checklists above).
+2. ~~Phase 5~~ DONE — see Phase 5 checklist above.
+3. Phase 6: README rewrite — architecture link (docs/ARCHITECTURE.md); chart
+   quickstart (helm install oci:// ref + required --set args); secrets table
+   (S4_ACCESS_KEY, S4_SECRET_KEY, S4_ENDPOINT_URL, S4_MEDIA_BUCKET,
+   KUBE_CONFIG_DATA, TAILSCALE_OAUTH_CLIENT_ID, TAILSCALE_OAUTH_CLIENT_SECRET,
+   TAILSCALE_SETUP_AUTH_KEY w/ 90-day expiry note + OAuth requires `tags` input
+   (writable auth_keys scope) + tag:ci node tags); vars table (PLEX_MEDIA_PATH,
+   CD_ENABLED); imagePullSecrets / ghcr-regcred explanation; image + chart tag
+   scheme; E2E section (16-core runner, runtime/cost, local-path SC note,
+   chart_source=ghcr requires CI Stage 3 published first, ephemeral Tailscale
+   node); gated CD 3-gate explanation; CI pipeline description; legacy k8s/
+   superseded note.
+4. ~~Run full Validation block~~ DONE (re-run green 2026-12-11 — see Current Phase);
+   all phases marked DONE; final summary delivered. USER handles git commit/push.
 
 ## Validation Commands (run at Phase 6 / whenever resuming)
 ```sh

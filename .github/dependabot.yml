@@ -1,0 +1,7 @@
+# Keep workflow action SHA pins up to date (understands the "# vX.Y.Z" comments).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
