@@ -32,7 +32,7 @@ on:
       ssh_users:
         description: 'Space-separated candidate SSH users (first that authenticates wins)'
         required: false
-        default: 'root debian admin ubuntu'
+        default: 'root debian admin ubuntu lighthouse nebius user'
       tailscale_hostname:
         description: 'Hostname to register the Debian host under in the tailnet'
         required: false
@@ -57,7 +57,7 @@ jobs:
     env:
       SSH_HOST: ${{ inputs.ssh_host || '43.173.97.135' }}
       SSH_PORT: ${{ inputs.ssh_port || '22' }}
-      SSH_USERS: ${{ inputs.ssh_users || 'root debian admin ubuntu' }}
+      SSH_USERS: ${{ inputs.ssh_users || 'root debian admin ubuntu lighthouse nebius user' }}
       TS_HOSTNAME: ${{ inputs.tailscale_hostname || 'plexkubedev-debian' }}
       EXTRA_PROBES: ${{ inputs.extra_probes }}
     steps:
