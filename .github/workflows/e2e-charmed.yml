@@ -105,21 +105,27 @@ jobs:
           if ! command -v tailscale >/dev/null 2>&1; then
             curl -fsSL https://tailscale.com/install.sh | sh
           fi
-          # Ensure tailscaled is reachable; start it manually if systemd failed.
-          if ! sudo tailscale status >/dev/null 2>&1; then
-            echo "tailscaled not reachable; starting it manually"
-            sudo tailscaled --state=/var/lib/tailscale/tailscaled.state \
-              --statedir=/var/lib/tailscale \
-              >/tmp/tailscaled.log 2>&1 &
-            for i in $(seq 1 30); do
-              sudo tailscale status >/dev/null 2>&1 && break
-              sleep 1
-            done
-            sudo tailscale status >/dev/null 2>&1 || {
-              echo "::error::tailscaled did not come up; log follows"
-              cat /tmp/tailscaled.log
-              exit 1
-            }
+          # Ensure a tailscaled process exists; systemd service management is
+          # unreliable on hosted runners, so fall back to a manual start.
+          # NOTE: `tailscale status` exits non-zero when merely logged out, so
+          # it must not be used as a daemon-liveness check.
+          if ! pgrep -x tailscaled >/dev/null 2>&1; then
+            echo "tailscaled not running; starting it"
+            sudo systemctl start tailscaled 2>/dev/null || true
+            if ! pgrep -x tailscaled >/dev/null 2>&1; then
+              sudo /usr/bin/tailscaled --state=/var/lib/tailscale/tailscaled.state \
+                --statedir=/var/lib/tailscale \
+                >/tmp/tailscaled.log 2>&1 &
+              for i in $(seq 1 30); do
+                [ -S /var/run/tailscale/tailscaled.sock ] && break
+                sleep 1
+              done
+              [ -S /var/run/tailscale/tailscaled.sock ] || {
+                echo "::error::tailscaled socket never appeared; log follows"
+                cat /tmp/tailscaled.log
+                exit 1
+              }
+            fi
           fi
           sudo tailscale up --authkey="${TS_AUTHKEY_VALUE}" \
             --hostname="plexkubedev-e2e-${GITHUB_RUN_ID}" || {
