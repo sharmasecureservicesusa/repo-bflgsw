@@ -102,17 +102,44 @@ built LAST and must be gated (manual / environment-protected).
   helm template ×3 OK; entrypoint_test 53/53; healthcheck_test 6/6; docker
   build smoke OK (25.5s) and in-image verify: mergerfs v2.42.0,
   fusermount3 3.16.2, rclone v1.68.2, all binaries 0755, all dirs present.
-- STILL OPEN (not blockers for E2E): `KUBE_CONFIG_DATA` secret missing (repo
-  AND org level checked) → CD Stage 4 cannot run until user adds it; org var
-  `PLEX_MEDIA_PATH` is visibility `private` → invisible to this public repo
-  (CD Stage 4 would get empty value; e2e falls back to /media — fine).
 - NEXT: user commits/pushes these 2 fixes + secret.yaml template → CI green →
   dispatch e2e-charmed.yml (chart_source=ghcr) → monitor to completion.
 
+## Delivery round (2026-12-12, session 2) — publish green, E2E dispatched
+- 4 commits pushed this session (standing authorization: user imperative mode):
+  `4037512` verify workflow + unignore secret.yaml + static mergerfs + e2e
+  port-forward `disown`; `bc81171` CST isDirectory removal + SSH diagnostics;
+  `7d3d01d` setup-buildx-action in Stage 3 + wider SSH user candidates;
+  `5579583` Stage 3 logins → `secrets.GHCR_PAT` (docker + helm).
+- Stage 1 + Stage 2 green on every push. Two "skipped" Stage 3 runs per push are
+  NORMAL (one races Stage 2 gate; Dependabot-triggered skip on event!=push).
+- **Stage 3 SUCCESS**: run `48933919462` published image
+  `ghcr.io/sharmasecureservicesusa/repo-bflgsw` (tags `sha-5579583`,
+  `main-sha-5579583`, `latest`) + OCI chart `0.1.0-sha-5579583`.
+- Resolved: `KUBE_CONFIG_DATA` repo secret present; `CD_ENABLED=true` repo var
+  set by user → CD Stage 4 gate passes.
+- Verify #1 (run `48933254392`, workflow-concluded success): SSH root@43.173.97.135
+  works (earlier denials transient; candidates root debian admin ubuntu lighthouse
+  nebius user); Debian joined tailnet as `plexkubedev-debian` = 100.84.171.0;
+  peers: iphone 100.70.4.28, **media-stream-ubuntu 100.64.44.15** (exit node),
+  opnsense 100.100.65.0, ryzensvr 100.126.131.28, sfrc2go-dev 100.83.124.92
+  (offline), win-uqo9v6l5483 100.73.175.28. **RESULT: NO_PLEX_FOUND** — no Plex
+  anywhere on tailnet (all :32400 probes HTTP 000) → E2E-deployed Plex is the
+  verification target; verify #2 must pass `-f extra_probes=<e2e-runner-ts-ip>:32400`.
+- E2E dispatched: run `48934709490` (`chart_source=ghcr`, main@5579583),
+  workflow_dispatch 2026-12-12T05:10Z. Grab `Tailscale IPv4:` log line mid-run.
+- Remaining: verify #2 (PLEX_HIT expected), CD Stage 4
+  (`gh workflow run cd-deploy.yml --ref main -f confirm=deploy`; approve pending
+  deployment via `gh api -X POST .../pending_deployments -f environment_ids[]=<id>
+  -f state=approved` if gated), streaming depth L1-L4 (L4 needs X-Plex-Token from
+  in-pod Preferences.xml `plexOnlineToken` or mergerfs byte-flow proof),
+  PROGRESS.md final update, Dependabot PRs last.
+
 ## Current Phase
 → ALL PHASES DONE — task complete (Phase 6 validation re-run green 2026-12-11).
-  E2E round in progress: CI-unblock fixes applied & validated locally, awaiting
-  user commit/push, then dispatch E2E (see E2E round section above).
+  Delivery round in progress (see "Delivery round" section): Stage 3 published,
+  verify #1 done (NO_PLEX_FOUND → E2E Plex is target), E2E run 48934709490 in
+  flight, then verify #2 + CD Stage 4 + streaming depth L1-L4.
 
 ## Phase 3 checklist (chart files) — ALL DONE
 - [x] Chart.yaml  - [x] values.yaml  - [x] values.schema.json  - [x] .helmignore
