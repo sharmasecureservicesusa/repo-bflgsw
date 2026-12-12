@@ -202,6 +202,19 @@ jobs:
             --trust \
             --overlay ck-overlay.yaml
 
+      - name: Relax calico rp_filter handling (LXD reports rp_filter=2)
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if juju config calico ignore-loose-rpf=true; then
+              echo "calico ignore-loose-rpf=true applied"
+              exit 0
+            fi
+            echo "retry $i: calico app not ready yet"
+            sleep 20
+          done
+          echo "::error::could not set calico ignore-loose-rpf"
+          exit 1
+
       - name: Wait for all Juju units to settle active
         run: |
           python3 - <<'PYEOF'
@@ -219,22 +232,27 @@ jobs:
               rows = []
               ok = True
               for mid, m in machines.items():
-                  s = (m.get("juju-status") or {}).get("status")
+                  ms = m.get("juju-status") or {}
+                  s = ms.get("current") or ms.get("status")
                   rows.append(f"machine {mid}: {s}")
                   if s != "started":
                       ok = False
               for app, data in apps.items():
                   for uname, u in (data.get("units") or {}).items():
-                      js = (u.get("juju-status") or {}).get("status")
-                      ws = (u.get("workload-status") or {}).get("status")
+                      jst = u.get("juju-status") or {}
+                      wst = u.get("workload-status") or {}
+                      js = jst.get("current") or jst.get("status")
+                      ws = wst.get("current") or wst.get("status")
                       rows.append(f"{uname}: juju={js} workload={ws}")
-                      if js != "started" or ws != "active":
+                      if js not in ("started", "idle") or ws != "active":
                           ok = False
                       for sname, s in (u.get("subordinates") or {}).items():
-                          sjs = (s.get("juju-status") or {}).get("status")
-                          sws = (s.get("workload-status") or {}).get("status")
+                          sjst = s.get("juju-status") or {}
+                          swst = s.get("workload-status") or {}
+                          sjs = sjst.get("current") or sjst.get("status")
+                          sws = swst.get("current") or swst.get("status")
                           rows.append(f"  {sname}: juju={sjs} workload={sws}")
-                          if sjs != "started" or sws != "active":
+                          if sjs not in ("started", "idle") or sws != "active":
                               ok = False
               return ok, bool(rows), rows
 
