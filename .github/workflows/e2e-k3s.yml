@@ -302,6 +302,10 @@ jobs:
             kubectl logs "${POD}" -n "${NS}" -c storage --tail=200 || true
             echo "=== plex container logs ==="
             kubectl logs "${POD}" -n "${NS}" -c plex --tail=200 || true
+            echo "=== postgres container logs ==="
+            kubectl logs "${POD}" -n "${NS}" -c postgres --tail=200 || true
+            echo "=== teldrive container logs ==="
+            kubectl logs "${POD}" -n "${NS}" -c teldrive --tail=200 || true
           fi
 
       - name: Leave the Tailscale network

@@ -34,7 +34,7 @@ serviceAccount:
 ## ---------------------------------------------------------------------------
 plex:
   image:
-    repository: plexinc/plexmediaserver
+    repository: plexinc/pms-docker
     tag: "latest"
     pullPolicy: IfNotPresent
 
@@ -188,8 +188,14 @@ teldrive:
   ## JWT signing key. Empty = auto-generated (stable across upgrades).
   signingKey: ""
 
+  ## Encryption key for stored Telegram credentials (config security.data-key).
+  ## Must be base64 decoding to exactly 32 bytes. Empty = auto-generated
+  ## (stable across upgrades).
+  dataKey: ""
+
   ## Existing Secret with keys POSTGRES_PASSWORD, TELEDRIVE_DATABASE_URL,
-  ## TELEDRIVE_APP_ID, TELEDRIVE_APP_HASH, TELEDRIVE_SIGNING_KEY,
+  ## TELDRIVE_SECURITY_SIGNING_KEY, TELDRIVE_SECURITY_DATA_KEY,
+  ## TELDRIVE_TELEGRAM_APP_ID, TELDRIVE_TELEGRAM_APP_HASH,
   ## TELEDRIVE_API_KEY. When set, the chart does NOT create a Secret.
   existingSecret: ""
 

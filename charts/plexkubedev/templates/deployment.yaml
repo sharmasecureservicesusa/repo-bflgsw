@@ -223,7 +223,7 @@ spec:
           image: "{{ .Values.teldrive.image.repository }}:{{ .Values.teldrive.image.tag }}"
           imagePullPolicy: {{ .Values.teldrive.image.pullPolicy }}
           env:
-            - name: TELEDRIVE_HTTP_ADDRESS
+            - name: TELDRIVE_HTTP_ADDRESS
               value: {{ printf "0.0.0.0:%d" (int .Values.teldrive.port) | quote }}
             {{- with .Values.teldrive.extraEnv }}
             {{- toYaml . | nindent 12 }}

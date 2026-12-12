@@ -67,11 +67,16 @@ TELDRIVE_VFS_CACHE_DIR="${TELDRIVE_VFS_CACHE_DIR:-/cache/vfs-teldrive}"
 TELDRIVE_VFS_CACHE_MODE="${TELDRIVE_VFS_CACHE_MODE:-full}"
 TELDRIVE_VFS_CACHE_MAX_SIZE="${TELDRIVE_VFS_CACHE_MAX_SIZE:-10G}"
 RCLONE_TELDRIVE_BIN="${RCLONE_TELDRIVE_BIN:-/usr/local/bin/rclone-teldrive}"
+## Seconds between background retries of the teldrive mount while it is
+## unavailable (degraded mode).
+TELDRIVE_RETRY_INTERVAL="${TELDRIVE_RETRY_INTERVAL:-60}"
 
 RCLONE_PID=""
 TELDRIVE_PID=""
 MERGERFS_PID=""
 SHUTDOWN=0
+## 1 once the teldrive mount is up (drives the MergerFS branch set).
+TELDRIVE_MOUNT_READY=0
 
 log() { echo "[storage-sidecar] $(date -u '+%Y-%m-%dT%H:%M:%SZ') $*"; }
 die() { log "FATAL: $*"; exit 1; }
@@ -132,7 +137,9 @@ build_rclone_args() {
 
 build_mergerfs_args() {
     _branches="${LOCAL_LAYER_DIR}:${RCLONE_MOUNT_POINT}"
-    if [ "$TELDRIVE_ENABLED" = "true" ]; then
+    # The teldrive branch is only added once its mount is actually up
+    # (TELDRIVE_MOUNT_READY) — see the degraded-mode logic in main().
+    if [ "$TELDRIVE_ENABLED" = "true" ] && [ "$TELDRIVE_MOUNT_READY" -eq 1 ]; then
         _branches="${_branches}:${TELDRIVE_MOUNT_DIR}"
     fi
     printf '%s\n' \
@@ -176,6 +183,58 @@ teldrive_alive() {
     else
         return 0
     fi
+}
+
+# Best-effort attempt to bring up the teldrive rclone mount. Returns 0 once
+# the mount is visible (TELDRIVE_PID left running); on failure the child is
+# reaped and TELDRIVE_PID cleared so the caller can continue in degraded
+# mode (S4-only media layer) and retry later.
+try_mount_teldrive() {
+    configure_teldrive_env
+    mkdir -p "$TELDRIVE_MOUNT_DIR" "$TELDRIVE_VFS_CACHE_DIR"
+    log "Starting teldrive rclone mount (${TELEDRIVE_API_HOST}) at ${TELDRIVE_MOUNT_DIR}..."
+    # shellcheck disable=SC2046
+    "$RCLONE_TELDRIVE_BIN" $(build_teldrive_args) &
+    TELDRIVE_PID=$!
+    if wait_for_mount "$TELDRIVE_MOUNT_DIR"; then
+        log "teldrive mount is ready."
+        return 0
+    fi
+    log "teldrive mount did not appear at ${TELDRIVE_MOUNT_DIR} within ${MOUNT_TIMEOUT}s."
+    kill -TERM "$TELDRIVE_PID" 2>/dev/null
+    wait "$TELDRIVE_PID" 2>/dev/null || true
+    TELDRIVE_PID=""
+    return 1
+}
+
+start_mergerfs() {
+    _branch_note="${LOCAL_LAYER_DIR}:${RCLONE_MOUNT_POINT}"
+    if [ "$TELDRIVE_MOUNT_READY" -eq 1 ]; then
+        _branch_note="${_branch_note}:${TELDRIVE_MOUNT_DIR}"
+    fi
+    log "Starting MergerFS unified layer (${_branch_note} -> ${MERGERFS_MOUNT_POINT})..."
+    # shellcheck disable=SC2046
+    mergerfs $(build_mergerfs_args) &
+    MERGERFS_PID=$!
+    if ! wait_for_mount "$MERGERFS_MOUNT_POINT"; then
+        log "mergerfs mount did not appear at ${MERGERFS_MOUNT_POINT} within ${MOUNT_TIMEOUT}s."
+        return 1
+    fi
+    return 0
+}
+
+# Swap MergerFS to the branch set implied by TELDRIVE_MOUNT_READY (upgrade to
+# include the teldrive branch, or demote back to S4-only when teldrive dies).
+# The media mount point itself is unchanged; Plex IO stalls briefly.
+remount_mergerfs() {
+    kill -TERM "$MERGERFS_PID" 2>/dev/null
+    wait "$MERGERFS_PID" 2>/dev/null || true
+    fusermount3 -u "$MERGERFS_MOUNT_POINT" 2>/dev/null \
+        || fusermount -u "$MERGERFS_MOUNT_POINT" 2>/dev/null \
+        || umount "$MERGERFS_MOUNT_POINT" 2>/dev/null \
+        || true
+    sleep 1
+    start_mergerfs
 }
 
 # --- Mount helpers ------------------------------------------------------------
@@ -235,29 +294,15 @@ main() {
 
     if [ "$TELDRIVE_ENABLED" = "true" ]; then
         [ -n "$TELEDRIVE_API_HOST" ] || die "TELEDRIVE_API_HOST is required when TELDRIVE_ENABLED=true"
-        configure_teldrive_env
-        mkdir -p "$TELDRIVE_MOUNT_DIR" "$TELDRIVE_VFS_CACHE_DIR"
-        log "Starting teldrive rclone mount (${TELEDRIVE_API_HOST}) at ${TELDRIVE_MOUNT_DIR}..."
-        # shellcheck disable=SC2046
-        "$RCLONE_TELDRIVE_BIN" $(build_teldrive_args) &
-        TELDRIVE_PID=$!
-        if ! wait_for_mount "$TELDRIVE_MOUNT_DIR"; then
-            log "teldrive mount did not appear at ${TELDRIVE_MOUNT_DIR} within ${MOUNT_TIMEOUT}s — exiting."
-            kill -TERM "$RCLONE_PID" "$TELDRIVE_PID" 2>/dev/null
-            wait 2>/dev/null || true
-            exit 1
+        if try_mount_teldrive; then
+            TELDRIVE_MOUNT_READY=1
+        else
+            log "Continuing in degraded mode (S4-only media layer); retrying teldrive every ${TELDRIVE_RETRY_INTERVAL}s."
         fi
-        log "teldrive mount is ready."
     fi
 
-    log "Starting MergerFS unified layer (${LOCAL_LAYER_DIR}:${RCLONE_MOUNT_POINT} -> ${MERGERFS_MOUNT_POINT})..."
-    # shellcheck disable=SC2046
-    mergerfs $(build_mergerfs_args) &
-    MERGERFS_PID=$!
-
-    if ! wait_for_mount "$MERGERFS_MOUNT_POINT"; then
-        log "mergerfs mount did not appear at ${MERGERFS_MOUNT_POINT} within ${MOUNT_TIMEOUT}s — exiting."
-        kill -TERM "$RCLONE_PID" "$TELDRIVE_PID" "$MERGERFS_PID" 2>/dev/null
+    if ! start_mergerfs; then
+        kill -TERM "$RCLONE_PID" 2>/dev/null
         wait 2>/dev/null || true
         exit 1
     fi
@@ -267,13 +312,48 @@ main() {
 
     trap on_signal TERM INT
 
-    # Supervise both children; sleep in an interruptible child so signals are not lost.
-    while [ "$SHUTDOWN" -eq 0 ] \
-        && kill -0 "$RCLONE_PID" 2>/dev/null \
-        && kill -0 "$MERGERFS_PID" 2>/dev/null \
-        && teldrive_alive; do
+    # Supervise the stack. S4 rclone + MergerFS are critical (pod restarts on
+    # their death); the teldrive mount is best-effort: retried while teldrive
+    # is unavailable and demoted (without failing the pod) when it drops.
+    _retry_countdown=$((TELDRIVE_RETRY_INTERVAL / 5))
+    while [ "$SHUTDOWN" -eq 0 ]; do
+        # Sleep in an interruptible child so signals are not lost.
         sleep 5 &
         wait $! || true
+        [ "$SHUTDOWN" -eq 0 ] || break
+
+        if ! kill -0 "$RCLONE_PID" 2>/dev/null; then
+            log "rclone (pid ${RCLONE_PID}) exited unexpectedly — failing pod."
+            break
+        fi
+        if ! kill -0 "$MERGERFS_PID" 2>/dev/null; then
+            log "mergerfs (pid ${MERGERFS_PID}) exited unexpectedly — failing pod."
+            break
+        fi
+        if [ "$TELDRIVE_ENABLED" != "true" ]; then
+            continue
+        fi
+
+        if [ "$TELDRIVE_MOUNT_READY" -eq 1 ]; then
+            if ! kill -0 "$TELDRIVE_PID" 2>/dev/null; then
+                log "teldrive rclone (pid ${TELDRIVE_PID}) exited — degrading to the S4-only media layer."
+                wait "$TELDRIVE_PID" 2>/dev/null || true
+                TELDRIVE_PID=""
+                TELDRIVE_MOUNT_READY=0
+                _retry_countdown=1
+                remount_mergerfs || break
+            fi
+        elif [ "$_retry_countdown" -le 0 ]; then
+            if try_mount_teldrive; then
+                TELDRIVE_MOUNT_READY=1
+                _retry_countdown=$((TELDRIVE_RETRY_INTERVAL / 5))
+                remount_mergerfs || break
+            else
+                _retry_countdown=$((TELDRIVE_RETRY_INTERVAL / 5))
+            fi
+        else
+            _retry_countdown=$((_retry_countdown - 1))
+        fi
     done
 
     if [ "$SHUTDOWN" -eq 1 ]; then
@@ -281,14 +361,7 @@ main() {
         exit 0
     fi
 
-    # One of the children died unexpectedly: fail hard so the container restarts.
-    if kill -0 "$RCLONE_PID" 2>/dev/null; then
-        log "mergerfs (pid ${MERGERFS_PID}) exited unexpectedly — failing pod."
-    elif teldrive_alive; then
-        log "rclone (pid ${RCLONE_PID}) exited unexpectedly — failing pod."
-    else
-        log "teldrive rclone (pid ${TELDRIVE_PID}) exited unexpectedly — failing pod."
-    fi
+    # rclone or MergerFS died unexpectedly: fail hard so the container restarts.
     cleanup
     exit 1
 }

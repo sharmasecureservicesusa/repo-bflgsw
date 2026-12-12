@@ -61,8 +61,9 @@ existing secret supplied via s4.existingSecret or a chart-managed secret.
 
 {{/*
 Name of the Kubernetes Secret holding the Teldrive credentials/config
-(POSTGRES_PASSWORD, TELEDRIVE_DATABASE_URL, TELEDRIVE_APP_ID,
-TELEDRIVE_APP_HASH, TELEDRIVE_SIGNING_KEY, TELEDRIVE_API_KEY).
+(POSTGRES_PASSWORD, TELEDRIVE_DATABASE_URL, TELDRIVE_TELEGRAM_APP_ID,
+TELDRIVE_TELEGRAM_APP_HASH, TELDRIVE_SECURITY_SIGNING_KEY,
+TELDRIVE_SECURITY_DATA_KEY, TELEDRIVE_API_KEY).
 */}}
 {{- define "plexkubedev.teldriveSecretName" -}}
 {{- default (printf "%s-teldrive" (include "plexkubedev.fullname" .)) .Values.teldrive.existingSecret }}
