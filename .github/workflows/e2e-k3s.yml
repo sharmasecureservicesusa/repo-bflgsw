@@ -416,11 +416,11 @@ jobs:
           kubectl port-forward "pod/${POD}" --address "${TS_IP:?}" 8080:8080 \
             -n "${NS}" >/tmp/pf-media.log 2>&1 &
           disown $!
-          # Choose the first media file; file sizes are not reliable on the
-          # rclone VFS/mergerfs stack for uncached S3 objects, so do not
-          # filter by size. Byte-range requests keep transfers bounded.
-          RELPATH="$(timeout 60 kubectl exec "${POD}" -n "${NS}" -c storage -- sh -c \
-            "find /mnt/media -type f -printf '%P\n' 2>/dev/null | head -1")"
+          # Choose the first real media file; the storage image uses busybox
+          # find (no -printf / unreliable -size on the VFS), so strip the
+          # served root from the full path instead.
+          RELPATH="$(timeout 120 kubectl exec "${POD}" -n "${NS}" -c storage -- sh -c \
+            "find /mnt/media -type f 2>/dev/null | head -1" | sed 's|^/mnt/media/||')"
           if [ -z "${RELPATH}" ]; then
             echo "::error::No media files visible on the merged media mount"
             kubectl exec "${POD}" -n "${NS}" -c storage -- sh -c \
