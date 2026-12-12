@@ -1,0 +1,296 @@
+# Stage 5 (E2E): boot a throwaway k3s cluster directly on the runner (no LXD,
+# no juju), join the Tailscale tailnet as an ephemeral node, deploy the
+# plexkubedev chart into it and verify:
+#   - the k3s node becomes Ready
+#   - all pods become Ready and the helm test hook passes
+#   - the Mega S4 media mount is visible in both containers
+#   - Plex /identity answers via localhost AND via the Tailscale VPN IP
+# This is the fallback path when Charmed Kubernetes cannot settle on hosted
+# runners (charmhub containerd-stress / calico rp_filter issues).
+name: E2E Stage 5 - k3s Deployment Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      chart_source:
+        description: "Chart source: local | ghcr"
+        required: false
+        default: "local"
+      chart_version:
+        description: "Chart version (ghcr source only; empty = latest)"
+        required: false
+        default: ""
+      image_tag:
+        description: "storage init container image tag"
+        required: false
+        default: "latest"
+      tailscale_tags:
+        description: "Tailscale tags for the ephemeral node"
+        required: false
+        default: "tag:ci"
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: e2e-k3s-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: k3s end-to-end
+    runs-on: ubuntu-24.04-16core
+    timeout-minutes: 75
+    env:
+      CHART_SOURCE: ${{ inputs.chart_source || 'local' }}
+      CHART_VERSION: ${{ inputs.chart_version }}
+      IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
+      MEDIA_PATH: ${{ vars.PLEX_MEDIA_PATH || '/media' }}
+      RELEASE: plex
+      NS: plex
+      TS_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+      TS_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+      TS_AUTHKEY: ${{ secrets.TAILSCALE_SETUP_AUTH_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/share/ghc /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/android /usr/local/lib/android \
+            /usr/local/share/boost /opt/mono /usr/lib/jvm || true
+          sudo docker image prune -af || true
+          df -h /
+
+      - name: Connect runner to Tailscale (OAuth)
+        id: ts_oauth
+        continue-on-error: true
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with:
+          oauth-client-id: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+          tags: ${{ inputs.tailscale_tags || 'tag:ci' }}
+
+      - name: Connect runner to Tailscale (authkey fallback)
+        if: steps.ts_oauth.outcome == 'failure' || env.TS_OAUTH_CLIENT_ID == ''
+        env:
+          TS_AUTHKEY_VALUE: ${{ secrets.TAILSCALE_SETUP_AUTH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TS_AUTHKEY_VALUE}" ]; then
+            echo "::error::OAuth failed and TAILSCALE_SETUP_AUTH_KEY is not set."
+            exit 1
+          fi
+          if ! command -v tailscale >/dev/null 2>&1; then
+            curl -fsSL https://tailscale.com/install.sh | sh
+          fi
+          if ! pgrep -x tailscaled >/dev/null 2>&1; then
+            echo "tailscaled not running; starting it"
+            sudo systemctl start tailscaled 2>/dev/null || true
+            if ! pgrep -x tailscaled >/dev/null 2>&1; then
+              sudo /usr/bin/tailscaled --state=/var/lib/tailscale/tailscaled.state \
+                --statedir=/var/lib/tailscale \
+                >/tmp/tailscaled.log 2>&1 &
+              for i in $(seq 1 30); do
+                [ -S /var/run/tailscale/tailscaled.sock ] && break
+                sleep 1
+              done
+              [ -S /var/run/tailscale/tailscaled.sock ] || {
+                echo "::error::tailscaled socket never appeared; log follows"
+                cat /tmp/tailscaled.log
+                exit 1
+              }
+            fi
+          fi
+          sudo tailscale up --authkey="${TS_AUTHKEY_VALUE}" \
+            --hostname="plexkubedev-e2e-${GITHUB_RUN_ID}" || {
+              echo "::error::tailscale up failed; daemon log follows"
+              sudo tail -n 50 /tmp/tailscaled.log 2>/dev/null || true
+              exit 1
+            }
+
+      - name: Verify Tailscale connectivity
+        run: |
+          tailscale status
+          TS_IP_VALUE="$(tailscale ip -4)"
+          echo "Tailscale IPv4: ${TS_IP_VALUE}"
+          echo "TS_IP=${TS_IP_VALUE}" >> "$GITHUB_ENV"
+
+      - name: Install k3s
+        run: |
+          set -euo pipefail
+          curl -sfL https://get.k3s.io | sudo sh -s - \
+            --write-kubeconfig-mode 644 \
+            --disable traefik \
+            --node-name plexkubedev-e2e
+          echo "KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >> "$GITHUB_ENV"
+
+      - name: Wait for k3s cluster readiness
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            if kubectl get --raw='/readyz' >/dev/null 2>&1; then
+              READY="$(kubectl get nodes -o json | jq '[.items[] | select(any(.status.conditions[]?; .type=="Ready" and .status=="True"))] | length')"
+              if [ "${READY}" -ge 1 ]; then
+                echo "k3s cluster ready"
+                kubectl get nodes -o wide
+                exit 0
+              fi
+            fi
+            sleep 5
+          done
+          echo "::error::k3s did not become ready in time"
+          sudo journalctl -u k3s --no-pager | tail -n 100 || true
+          exit 1
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4
+        with:
+          version: v3.19.0
+
+      - name: Cluster sanity check
+        run: |
+          kubectl get nodes
+          kubectl get pods -n kube-system
+          # k3s ships local-path-provisioner with a default StorageClass; the
+          # chart omits storageClassName when unset, so this must exist.
+          kubectl get storageclass
+
+      - name: Prepare namespace and secrets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          S4_ACCESS_KEY: ${{ secrets.S4_ACCESS_KEY }}
+          S4_SECRET_KEY: ${{ secrets.S4_SECRET_KEY }}
+          S4_ENDPOINT_URL: ${{ secrets.S4_ENDPOINT_URL }}
+          S4_MEDIA_BUCKET: ${{ secrets.S4_MEDIA_BUCKET }}
+        run: |
+          set -euo pipefail
+          kubectl create namespace "${NS}" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret docker-registry ghcr-regcred -n "${NS}" \
+            --docker-server=ghcr.io \
+            --docker-username="${GITHUB_ACTOR}" \
+            --docker-password="${GH_TOKEN}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic plex-s4 -n "${NS}" \
+            --from-literal=S4_ACCESS_KEY="${S4_ACCESS_KEY}" \
+            --from-literal=S4_SECRET_KEY="${S4_SECRET_KEY}" \
+            --from-literal=S4_ENDPOINT_URL="${S4_ENDPOINT_URL}" \
+            --from-literal=S4_MEDIA_BUCKET="${S4_MEDIA_BUCKET}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Log Helm in to GHCR (ghcr chart source)
+        if: env.CHART_SOURCE == 'ghcr'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printenv GH_TOKEN | helm registry login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Deploy plexkubedev chart
+        run: |
+          set -euo pipefail
+          if [ "${CHART_SOURCE}" = "ghcr" ]; then
+            REPO_LC="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+            CHART_REF="oci://ghcr.io/${REPO_LC}/plexkubedev"
+          else
+            CHART_REF="./charts/plexkubedev"
+          fi
+          VERSION_ARGS=()
+          if [ -n "${CHART_VERSION:-}" ]; then
+            VERSION_ARGS=(--version "${CHART_VERSION}")
+          fi
+          SET_ARGS=(
+            --set "imagePullSecrets[0].name=ghcr-regcred"
+            --set "s4.existingSecret=plex-s4"
+            --set "plex.mediaMountPath=${MEDIA_PATH}"
+            --set "storage.image.tag=${IMAGE_TAG}"
+          )
+          echo "Deploying ${CHART_REF} into ${NS}/${RELEASE} (media mount: ${MEDIA_PATH})..."
+          helm upgrade --install "${RELEASE}" "${CHART_REF}" \
+            --namespace "${NS}" --create-namespace \
+            --wait --timeout 20m \
+            "${VERSION_ARGS[@]}" "${SET_ARGS[@]}"
+
+      - name: Wait for plex pods to become Ready
+        run: |
+          kubectl wait --for=condition=ready pod \
+            -l "app.kubernetes.io/instance=${RELEASE}" \
+            -n "${NS}" --timeout=15m
+
+      - name: Run helm test hook
+        run: helm test "${RELEASE}" -n "${NS}"
+
+      - name: Verify media mounts inside the pod
+        run: |
+          set -euo pipefail
+          POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
+            -o jsonpath='{.items[0].metadata.name}')"
+          echo "Pod: ${POD}"
+          echo "--- plex container sees at ${MEDIA_PATH}:"
+          kubectl exec "${POD}" -n "${NS}" -c plex -- ls -la "${MEDIA_PATH}"
+          echo "--- storage container merged view (/mnt/media):"
+          kubectl exec "${POD}" -n "${NS}" -c storage -- df -h /mnt/media
+
+      - name: Verify Plex /identity via localhost
+        run: |
+          set -euo pipefail
+          kubectl port-forward "svc/${RELEASE}-plexkubedev" 32400:32400 -n "${NS}" >/tmp/pf.log 2>&1 &
+          PF_PID=$!
+          trap 'kill "${PF_PID}" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 5 http://127.0.0.1:32400/identity; then
+              echo ""
+              echo "Identity endpoint OK via localhost."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Identity endpoint unreachable via localhost."
+          exit 1
+
+      - name: Verify Plex /identity via Tailscale VPN
+        run: |
+          set -euo pipefail
+          TS_IP_VALUE="${TS_IP:?TS_IP missing}"
+          kubectl port-forward "svc/${RELEASE}-plexkubedev" \
+            --address "${TS_IP_VALUE}" 32400:32400 -n "${NS}" >/tmp/pf-ts.log 2>&1 &
+          PF_PID=$!
+          # No trap: keep this port-forward alive for the rest of the job so
+          # external Tailscale peers (e.g. the Debian probe box) can reach Plex.
+          disown "${PF_PID}"
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 5 "http://${TS_IP_VALUE}:32400/identity"; then
+              echo ""
+              echo "Identity endpoint OK via Tailscale."
+              echo "Tailnet URL: http://${TS_IP_VALUE}:32400/web"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Identity endpoint unreachable via Tailscale IP."
+          exit 1
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          echo "=== kubectl get pods -A ==="
+          kubectl get pods -A -o wide || true
+          echo "=== k3s service log (tail) ==="
+          sudo journalctl -u k3s --no-pager | tail -n 100 || true
+          POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
+            -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+          if [ -n "${POD:-}" ]; then
+            echo "=== kubectl describe pod ==="
+            kubectl describe pod "${POD}" -n "${NS}" || true
+            echo "=== storage container logs ==="
+            kubectl logs "${POD}" -n "${NS}" -c storage --tail=200 || true
+            echo "=== plex container logs ==="
+            kubectl logs "${POD}" -n "${NS}" -c plex --tail=200 || true
+          fi
+
+      - name: Leave the Tailscale network
+        if: always()
+        run: sudo tailscale logout || true
