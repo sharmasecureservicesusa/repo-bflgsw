@@ -30,7 +30,7 @@ on:
       juju_channel:
         description: 'Juju snap channel'
         required: false
-        default: '3.5/stable'
+        default: '3.6/stable'
       ck_channel:
         description: 'Charmed Kubernetes bundle channel'
         required: false
@@ -57,7 +57,7 @@ jobs:
       CHART_SOURCE: ${{ inputs.chart_source || 'local' }}
       CHART_VERSION: ${{ inputs.chart_version }}
       IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
-      JUJU_CHANNEL: ${{ inputs.juju_channel || '3.5/stable' }}
+      JUJU_CHANNEL: ${{ inputs.juju_channel || '3.6/stable' }}
       CK_CHANNEL: ${{ inputs.ck_channel || '1.32/stable' }}
       MEDIA_PATH: ${{ vars.PLEX_MEDIA_PATH || '/media' }}
       RELEASE: plex
