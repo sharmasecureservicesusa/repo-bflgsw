@@ -360,23 +360,26 @@ jobs:
             fi
             grep -o "allowedNetworks=\"[^\"]*\"" "$CFG"
           '
-          # Restart only the plex container so the preference takes effect.
-          kubectl exec "${POD}" -n "${NS}" -c plex -- kill -TERM 1 || true
-          sleep 5
-          kubectl wait --for=condition=ready "pod/${POD}" -n "${NS}" --timeout=8m
-          # Re-establish the tailnet port-forward (old one died with the container).
+          # Recreate the pod so Plex reloads Preferences.xml (it persists in
+          # the config PVC). Killing the Plex container left port-forwards
+          # dying mid-restart; a completed rollout gives a stable target.
+          DEPLOY="$(kubectl get deploy -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
+            -o jsonpath='{.items[0].metadata.name}')"
+          kubectl rollout restart "deployment/${DEPLOY}" -n "${NS}"
+          kubectl rollout status "deployment/${DEPLOY}" -n "${NS}" --timeout=12m
           pkill -f "port-forward.*32400" 2>/dev/null || true
           kubectl port-forward "svc/${RELEASE}-plexkubedev" \
             --address "${TS_IP:?}" 32400:32400 -n "${NS}" >/tmp/pf-ts2.log 2>&1 &
           disown $!
-          for i in $(seq 1 30); do
+          for i in $(seq 1 45); do
             if curl -fsS --max-time 5 "http://${TS_IP}:32400/identity" >/dev/null; then
               echo "Plex back up with tailnet access allowed."
               exit 0
             fi
-            sleep 2
+            sleep 4
           done
-          echo "::error::Plex did not come back after allowedNetworks restart."
+          echo "::error::Plex did not come back after allowedNetworks rollout restart."
+          cat /tmp/pf-ts2.log || true
           exit 1
 
       # With allowedNetworks set above, the library API accepts tokenless
