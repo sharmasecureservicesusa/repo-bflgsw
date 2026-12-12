@@ -143,12 +143,15 @@ spec:
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 60
+          # 6 x 30s = 180s: an in-place storage rebuild (rclone/mergerfs crash
+          # recovery) fits inside this budget, so a slow rebuild is not killed
+          # mid-recovery by the liveness probe.
           livenessProbe:
             exec:
               command: ["/bin/sh", "/usr/local/bin/healthcheck.sh"]
             periodSeconds: 30
             timeoutSeconds: 10
-            failureThreshold: 3
+            failureThreshold: 6
           readinessProbe:
             exec:
               command: ["/bin/sh", "/usr/local/bin/healthcheck.sh"]

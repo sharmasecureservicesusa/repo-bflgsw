@@ -345,6 +345,9 @@ jobs:
           kubectl get pods -A -o wide || true
           echo "=== k3s service log (tail) ==="
           sudo journalctl -u k3s --no-pager | tail -n 100 || true
+          echo "=== kernel log (OOM / segfault) ==="
+          sudo dmesg --no-pager | grep -iE 'oom|out of memory|segfault|general protection|mergerfs|fuse' | tail -n 60 || true
+          sudo journalctl -k --no-pager | grep -iE 'oom|out of memory|segfault|general protection' | tail -n 60 || true
           POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
             -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
           if [ -n "${POD:-}" ]; then

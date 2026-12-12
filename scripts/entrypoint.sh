@@ -52,6 +52,14 @@ VFS_READ_AHEAD="${VFS_READ_AHEAD:-512M}"
 MERGERFS_EXTRA_ARGS="${MERGERFS_EXTRA_ARGS:-}"
 RCLONE_EXTRA_ARGS="${RCLONE_EXTRA_ARGS:-}"
 MOUNT_TIMEOUT="${MOUNT_TIMEOUT:-120}"
+# Consecutive failed in-place rebuilds (rclone/mergerfs crash recovery)
+# tolerated before the supervisor gives up and fails the container.
+MAX_RECOVER_ATTEMPTS="${MAX_RECOVER_ATTEMPTS:-3}"
+# In-place rebuilds cap the MergerFS wait short: mounting is a local
+# operation, so a mergerfs that has not appeared within seconds is hung and
+# should fail fast to keep a rebuild cycle inside the liveness budget.
+# rclone keeps the full MOUNT_TIMEOUT (network-bound).
+REBUILD_MERGERFS_TIMEOUT="${REBUILD_MERGERFS_TIMEOUT:-15}"
 READY_FILE="${READY_FILE:-/tmp/storage-ready}"
 
 # --- Teldrive (Telegram cloud drive) mount — optional -----------------------
@@ -208,6 +216,7 @@ try_mount_teldrive() {
 }
 
 start_mergerfs() {
+    _mt="${1:-$MOUNT_TIMEOUT}"
     _branch_note="${LOCAL_LAYER_DIR}:${RCLONE_MOUNT_POINT}"
     if [ "$TELDRIVE_MOUNT_READY" -eq 1 ]; then
         _branch_note="${_branch_note}:${TELDRIVE_MOUNT_DIR}"
@@ -216,8 +225,8 @@ start_mergerfs() {
     # shellcheck disable=SC2046
     mergerfs $(build_mergerfs_args) &
     MERGERFS_PID=$!
-    if ! wait_for_mount "$MERGERFS_MOUNT_POINT"; then
-        log "mergerfs mount did not appear at ${MERGERFS_MOUNT_POINT} within ${MOUNT_TIMEOUT}s."
+    if ! wait_for_mount "$MERGERFS_MOUNT_POINT" "$_mt"; then
+        log "mergerfs mount did not appear at ${MERGERFS_MOUNT_POINT} within ${_mt}s."
         return 1
     fi
     return 0
@@ -229,10 +238,8 @@ start_mergerfs() {
 remount_mergerfs() {
     kill -TERM "$MERGERFS_PID" 2>/dev/null
     wait "$MERGERFS_PID" 2>/dev/null || true
-    fusermount3 -u "$MERGERFS_MOUNT_POINT" 2>/dev/null \
-        || fusermount -u "$MERGERFS_MOUNT_POINT" 2>/dev/null \
-        || umount "$MERGERFS_MOUNT_POINT" 2>/dev/null \
-        || true
+    MERGERFS_PID=""
+    cleanup_mount "$MERGERFS_MOUNT_POINT" || true
     sleep 1
     start_mergerfs
 }
@@ -242,10 +249,41 @@ is_mounted() {
     awk -v m="$1" '$2==m {f=1} END {exit f ? 0 : 1}' "$MOUNTS_FILE"
 }
 
+# Unmount a FUSE mount point if it is currently mounted. Best effort and
+# idempotent — called on every exit/rebuild path so no stale FUSE mount is
+# ever left behind: with Bidirectional mount propagation a stale mount
+# reaches the host's emptyDir and wedges every future container start with
+# "transport endpoint is not connected".
+cleanup_mount() {
+    _mp="$1"
+    if ! is_mounted "$_mp"; then
+        return 0
+    fi
+    log "Unmounting ${_mp}..."
+    if fusermount3 -u "$_mp" 2>/dev/null; then
+        return 0
+    fi
+    if fusermount -u "$_mp" 2>/dev/null; then
+        return 0
+    fi
+    if umount "$_mp" 2>/dev/null; then
+        return 0
+    fi
+    log "Regular unmount of ${_mp} failed; falling back to a lazy unmount."
+    if fusermount3 -uz "$_mp" 2>/dev/null \
+        || fusermount -uz "$_mp" 2>/dev/null \
+        || umount -l "$_mp" 2>/dev/null; then
+        return 0
+    fi
+    log "WARNING: could not unmount ${_mp}; a stale mount may wedge future container starts."
+    return 1
+}
+
 wait_for_mount() {
     _path="$1"
+    _timeout="${2:-$MOUNT_TIMEOUT}"
     _elapsed=0
-    while [ "$_elapsed" -lt "$MOUNT_TIMEOUT" ]; do
+    while [ "$_elapsed" -lt "$_timeout" ]; do
         if is_mounted "$_path"; then
             return 0
         fi
@@ -255,17 +293,100 @@ wait_for_mount() {
     return 1
 }
 
+# Reap the background children with a bounded grace period: TERM survivors,
+# poll briefly, KILL whatever is still alive, then reap. No FUSE daemon may
+# outlive the unmounts that follow it. Clears the PID variables; safe to
+# call repeatedly.
+reap_children() {
+    _grace="${1:-10}"
+    for _pid in "$MERGERFS_PID" "$RCLONE_PID" "$TELDRIVE_PID"; do
+        [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null && kill -TERM "$_pid" 2>/dev/null
+    done
+    _waited=0
+    while [ "$_waited" -lt "$_grace" ]; do
+        _alive=0
+        for _pid in "$MERGERFS_PID" "$RCLONE_PID" "$TELDRIVE_PID"; do
+            [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null && _alive=1
+        done
+        [ "$_alive" -eq 0 ] && break
+        sleep 1
+        _waited=$((_waited + 1))
+    done
+    for _pid in "$MERGERFS_PID" "$RCLONE_PID" "$TELDRIVE_PID"; do
+        [ -n "$_pid" ] && kill -0 "$_pid" 2>/dev/null && kill -KILL "$_pid" 2>/dev/null
+    done
+    wait 2>/dev/null || true
+    MERGERFS_PID=""
+    RCLONE_PID=""
+    TELDRIVE_PID=""
+}
+
 # --- Lifecycle ----------------------------------------------------------------
 cleanup() {
     log "Shutting down storage stack..."
-    [ -n "$MERGERFS_PID" ] && kill -TERM "$MERGERFS_PID" 2>/dev/null
-    [ -n "$RCLONE_PID" ] && kill -TERM "$RCLONE_PID" 2>/dev/null
-    if [ "$TELDRIVE_ENABLED" = "true" ] && [ -n "$TELDRIVE_PID" ]; then
-        kill -TERM "$TELDRIVE_PID" 2>/dev/null
-    fi
-    wait 2>/dev/null || true
+    reap_children 10
     rm -f "$READY_FILE"
+    # Every exit path must leave no FUSE mount behind (see cleanup_mount).
+    cleanup_mount "$MERGERFS_MOUNT_POINT" || true
+    cleanup_mount "$RCLONE_MOUNT_POINT" || true
+    cleanup_mount "$TELDRIVE_MOUNT_DIR" || true
     log "Storage stack stopped."
+}
+
+# Tear down and rebuild the whole stack in place. Called when the supervisor
+# detects that rclone or mergerfs died: exiting the container would leave
+# stale FUSE mounts (see cleanup_mount) that wedge the pod, so we recover
+# instead. The critical S4+MergerFS media path is restored first; a teldrive
+# branch that was up before the failure is retried afterwards by the
+# supervise loop's degraded-retry path to keep media-layer downtime short.
+rebuild_stack() {
+    log "Rebuilding storage stack..."
+    _teldrive_was_ready="$TELDRIVE_MOUNT_READY"
+    reap_children 10
+    TELDRIVE_MOUNT_READY=0
+    cleanup_mount "$MERGERFS_MOUNT_POINT" || true
+    cleanup_mount "$RCLONE_MOUNT_POINT" || true
+    cleanup_mount "$TELDRIVE_MOUNT_DIR" || true
+    rm -f "$READY_FILE"
+
+    # shellcheck disable=SC2046
+    rclone $(build_rclone_args) &
+    RCLONE_PID=$!
+    if ! wait_for_mount "$RCLONE_MOUNT_POINT"; then
+        log "rebuild: rclone mount did not appear at ${RCLONE_MOUNT_POINT} within ${MOUNT_TIMEOUT}s."
+        return 1
+    fi
+
+    if ! start_mergerfs "$REBUILD_MERGERFS_TIMEOUT"; then
+        log "rebuild: mergerfs did not come up."
+        return 1
+    fi
+
+    : > "$READY_FILE"
+    log "Storage stack rebuilt and READY."
+    if [ "$_teldrive_was_ready" -eq 1 ]; then
+        # Ask the supervise loop to retry the teldrive mount immediately.
+        _retry_countdown=0
+    fi
+    return 0
+}
+
+# Handle a detected stack failure: attempt one in-place rebuild. Returns 0
+# when the stack is healthy again (or attempts remain), 1 when the supervisor
+# should give up: the caller then breaks out and runs cleanup() — leaving
+# every mount point unmounted — and exits non-zero so the Kubernetes restart
+# starts from a clean slate instead of a stale host-propagated FUSE mount.
+handle_stack_failure() {
+    _reason="$1"
+    log "${_reason} — attempting in-place rebuild."
+    if rebuild_stack; then
+        _recover_failures=0
+        return 0
+    fi
+    _recover_failures=$((_recover_failures + 1))
+    log "Stack rebuild failed (attempt ${_recover_failures}/${MAX_RECOVER_ATTEMPTS})."
+    [ "$_recover_failures" -ge "$MAX_RECOVER_ATTEMPTS" ] && return 1
+    return 0
 }
 
 on_signal() {
@@ -279,15 +400,21 @@ main() {
     mkdir -p "$LOCAL_LAYER_DIR" "$VFS_CACHE_DIR" "$RCLONE_MOUNT_POINT" "$MERGERFS_MOUNT_POINT"
     rm -f "$READY_FILE"
 
+    # A previous container incarnation (e.g. SIGKILLed) can leave stale FUSE
+    # mounts on the emptyDir; detach them so the fresh daemons below do not
+    # stack on top of dead mount entries.
+    cleanup_mount "$MERGERFS_MOUNT_POINT" || true
+    cleanup_mount "$RCLONE_MOUNT_POINT" || true
+    cleanup_mount "$TELDRIVE_MOUNT_DIR" || true
+
     log "Starting rclone VFS mount of ${RCLONE_REMOTE_NAME}:${S4_MEDIA_BUCKET}${S4_REMOTE_PATH:+/${S4_REMOTE_PATH}} at ${RCLONE_MOUNT_POINT} (cache: ${VFS_CACHE_DIR}, mode: ${VFS_CACHE_MODE})..."
     # shellcheck disable=SC2046
     rclone $(build_rclone_args) &
     RCLONE_PID=$!
 
     if ! wait_for_mount "$RCLONE_MOUNT_POINT"; then
-        log "rclone mount did not appear at ${RCLONE_MOUNT_POINT} within ${MOUNT_TIMEOUT}s — dumping rclone output and exiting."
-        kill -TERM "$RCLONE_PID" 2>/dev/null
-        wait 2>/dev/null || true
+        log "rclone mount did not appear at ${RCLONE_MOUNT_POINT} within ${MOUNT_TIMEOUT}s — failing startup; rclone output is in the container log."
+        cleanup
         exit 1
     fi
     log "rclone mount is ready."
@@ -302,8 +429,7 @@ main() {
     fi
 
     if ! start_mergerfs; then
-        kill -TERM "$RCLONE_PID" 2>/dev/null
-        wait 2>/dev/null || true
+        cleanup
         exit 1
     fi
 
@@ -315,6 +441,7 @@ main() {
     # Supervise the stack. S4 rclone + MergerFS are critical (pod restarts on
     # their death); the teldrive mount is best-effort: retried while teldrive
     # is unavailable and demoted (without failing the pod) when it drops.
+    _recover_failures=0
     _retry_countdown=$((TELDRIVE_RETRY_INTERVAL / 5))
     while [ "$SHUTDOWN" -eq 0 ]; do
         # Sleep in an interruptible child so signals are not lost.
@@ -323,31 +450,25 @@ main() {
         [ "$SHUTDOWN" -eq 0 ] || break
 
         if ! kill -0 "$RCLONE_PID" 2>/dev/null; then
-            log "rclone (pid ${RCLONE_PID}) exited unexpectedly — failing pod."
-            break
-        fi
-        if ! kill -0 "$MERGERFS_PID" 2>/dev/null; then
-            log "mergerfs (pid ${MERGERFS_PID}) exited unexpectedly — failing pod."
-            break
-        fi
-        if [ "$TELDRIVE_ENABLED" != "true" ]; then
+            handle_stack_failure "rclone (pid ${RCLONE_PID}) exited unexpectedly" || break
+        elif ! kill -0 "$MERGERFS_PID" 2>/dev/null; then
+            handle_stack_failure "mergerfs (pid ${MERGERFS_PID}) exited unexpectedly" || break
+        elif [ "$TELDRIVE_ENABLED" != "true" ]; then
             continue
-        fi
-
-        if [ "$TELDRIVE_MOUNT_READY" -eq 1 ]; then
+        elif [ "$TELDRIVE_MOUNT_READY" -eq 1 ]; then
             if ! kill -0 "$TELDRIVE_PID" 2>/dev/null; then
                 log "teldrive rclone (pid ${TELDRIVE_PID}) exited — degrading to the S4-only media layer."
                 wait "$TELDRIVE_PID" 2>/dev/null || true
                 TELDRIVE_PID=""
                 TELDRIVE_MOUNT_READY=0
                 _retry_countdown=1
-                remount_mergerfs || break
+                remount_mergerfs || handle_stack_failure "MergerFS remount after teldrive loss failed" || break
             fi
         elif [ "$_retry_countdown" -le 0 ]; then
             if try_mount_teldrive; then
                 TELDRIVE_MOUNT_READY=1
                 _retry_countdown=$((TELDRIVE_RETRY_INTERVAL / 5))
-                remount_mergerfs || break
+                remount_mergerfs || handle_stack_failure "MergerFS remount after teldrive upgrade failed" || break
             else
                 _retry_countdown=$((TELDRIVE_RETRY_INTERVAL / 5))
             fi
@@ -361,7 +482,10 @@ main() {
         exit 0
     fi
 
-    # rclone or MergerFS died unexpectedly: fail hard so the container restarts.
+    # Recovery budget exhausted: fail the container so Kubernetes restarts it.
+    # cleanup() has already torn everything down (children reaped, mounts
+    # detached), so the restart starts from a clean slate instead of a stale
+    # host-propagated FUSE mount.
     cleanup
     exit 1
 }

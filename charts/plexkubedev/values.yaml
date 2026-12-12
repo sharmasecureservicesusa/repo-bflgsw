@@ -133,7 +133,7 @@ storage:
       cpu: 250m
       memory: 256Mi
     limits:
-      memory: 1Gi
+      memory: 2Gi
 
 ## ---------------------------------------------------------------------------
 ## Mega S4 (S3-compatible) configuration
@@ -193,7 +193,7 @@ teldrive:
   ## (stable across upgrades).
   dataKey: ""
 
-  ## Existing Secret with keys POSTGRES_PASSWORD, TELEDRIVE_DATABASE_URL,
+  ## Existing Secret with keys POSTGRES_PASSWORD, TELDRIVE_DATABASE_URL,
   ## TELDRIVE_SECURITY_SIGNING_KEY, TELDRIVE_SECURITY_DATA_KEY,
   ## TELDRIVE_TELEGRAM_APP_ID, TELDRIVE_TELEGRAM_APP_HASH,
   ## TELEDRIVE_API_KEY. When set, the chart does NOT create a Secret.
@@ -228,7 +228,7 @@ teldrive:
     ## Password used in the chart-managed Secret. Empty = auto-generated
     ## (letters/digits only, URL-safe, stable across upgrades). Overrides
     ## must be URL-safe (no / @ : ? # [ ] %) because it is embedded in
-    ## TELEDRIVE_DATABASE_URL.
+    ## TELDRIVE_DATABASE_URL.
     password: ""
     existingClaim: ""
     size: 5Gi

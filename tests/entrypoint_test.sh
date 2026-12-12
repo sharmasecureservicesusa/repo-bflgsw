@@ -180,6 +180,12 @@ check "wait_for_mount: returns promptly when mounted" "$rc" 0
 out=$(ENTRYPOINT_TESTING=1 MOUNTS_FILE="$FIXTURE" MOUNT_TIMEOUT=1 sh -c ". \"\$1\" && wait_for_mount /mnt/missing" _ "$SCRIPT" </dev/null 2>&1); rc=$?
 check "wait_for_mount: times out when never mounted" "$rc" 1
 
+out=$(ENTRYPOINT_TESTING=1 MOUNTS_FILE="$FIXTURE" sh -c ". \"\$1\" && cleanup_mount /mnt/missing" _ "$SCRIPT" </dev/null 2>&1); rc=$?
+check "cleanup_mount: no-op for an unmounted path" "$rc" 0
+
+out=$(ENTRYPOINT_TESTING=1 sh -c ". \"\$1\" && reap_children 1" _ "$SCRIPT" </dev/null 2>&1); rc=$?
+check "reap_children: no-op with no live children" "$rc" 0
+
 # --- Summary -----------------------------------------------------------------------------
 echo
 echo "Results: $PASS passed, $FAIL failed"

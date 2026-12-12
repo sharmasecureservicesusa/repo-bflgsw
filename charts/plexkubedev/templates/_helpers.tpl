@@ -61,7 +61,7 @@ existing secret supplied via s4.existingSecret or a chart-managed secret.
 
 {{/*
 Name of the Kubernetes Secret holding the Teldrive credentials/config
-(POSTGRES_PASSWORD, TELEDRIVE_DATABASE_URL, TELDRIVE_TELEGRAM_APP_ID,
+(POSTGRES_PASSWORD, TELDRIVE_DATABASE_URL, TELDRIVE_TELEGRAM_APP_ID,
 TELDRIVE_TELEGRAM_APP_HASH, TELDRIVE_SECURITY_SIGNING_KEY,
 TELDRIVE_SECURITY_DATA_KEY, TELEDRIVE_API_KEY).
 */}}
