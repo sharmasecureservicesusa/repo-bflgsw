@@ -416,12 +416,14 @@ jobs:
           kubectl port-forward "pod/${POD}" --address "${TS_IP:?}" 8080:8080 \
             -n "${NS}" >/tmp/pf-media.log 2>&1 &
           disown $!
-          # Choose a manageable video; %P is relative to the served root.
+          # Choose the first video found; byte-range requests keep the actual
+          # transfer small even when the file is many GiB.
           RELPATH="$(timeout 120 kubectl exec "${POD}" -n "${NS}" -c storage -- sh -c \
-            "find /mnt/media -type f -size -200M \( -iname '*.mkv' -o -iname '*.mp4' -o -iname '*.avi' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.webm' -o -iname '*.ts' \) -printf '%s\t%P\n' 2>/dev/null | sort -nr | head -1 | cut -f2-")"
+            "find /mnt/media -type f \( -iname '*.mkv' -o -iname '*.mp4' -o -iname '*.avi' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.webm' -o -iname '*.ts' \) -printf '%P\n' 2>/dev/null | head -1")"
           if [ -z "${RELPATH}" ]; then
             echo "::error::No video files visible on the merged media mount"
-            kubectl exec "${POD}" -n "${NS}" -c storage -- ls -la /mnt/media || true
+            kubectl exec "${POD}" -n "${NS}" -c storage -- sh -c \
+              "find /mnt/media -maxdepth 3 -type f 2>/dev/null | head -20" || true
             exit 1
           fi
           MEDIA_URI="$(jq -nr --arg p "${RELPATH}" '$p|@uri')"
