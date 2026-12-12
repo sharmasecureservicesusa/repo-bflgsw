@@ -247,6 +247,19 @@ jobs:
             -o jsonpath='{.items[0].metadata.name}')"
           echo "Pod: ${POD}"
           echo "--- sshd is running:"
+          SSHD_OK=0
+          for i in $(seq 1 12); do
+            if kubectl exec "${POD}" -n "${NS}" -c control -- pgrep -x sshd >/dev/null 2>&1; then
+              SSHD_OK=1
+              break
+            fi
+            sleep 5
+          done
+          if [ "${SSHD_OK}" -ne 1 ]; then
+            echo "::error::sshd did not start in the control sidecar"
+            kubectl logs "${POD}" -n "${NS}" -c control --tail=100 || true
+            exit 1
+          fi
           kubectl exec "${POD}" -n "${NS}" -c control -- pgrep -x sshd
           echo "--- rclone config remotes (names/types only; credentials not printed):"
           kubectl exec "${POD}" -n "${NS}" -c control -- \
