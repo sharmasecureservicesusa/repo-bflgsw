@@ -339,8 +339,48 @@ jobs:
           echo "::error::Identity endpoint unreachable via Tailscale IP."
           exit 1
 
-      # Requests through kubectl port-forward reach Plex from pod loopback, which
-      # an unclaimed server treats as local, so the library API needs no token.
+      # An unclaimed Plex server answers /identity but rejects library/media
+      # API calls with 401, even via port-forward. allowedNetworks grants
+      # unauthenticated access from the listed networks: loopback (port-forward
+      # source) and the tailnet CGNAT range (the Debian probe host). This is
+      # test-only scaffolding for a throwaway unclaimed server, not a chart
+      # default; real deployments should claim the server instead.
+      - name: Allow unauthenticated Plex access from tailnet (test server only)
+        run: |
+          set -euo pipefail
+          POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
+            -o jsonpath='{.items[0].metadata.name}')"
+          kubectl exec "${POD}" -n "${NS}" -c plex -- sh -c '
+            CFG="/config/Library/Application Support/Plex Media Server/Preferences.xml"
+            test -f "$CFG"
+            if grep -q allowedNetworks "$CFG"; then
+              sed -i "s/allowedNetworks=\"[^\"]*\"/allowedNetworks=\"100.64.0.0\/10,127.0.0.1\/32\"/" "$CFG"
+            else
+              sed -i "s/<Preferences /<Preferences allowedNetworks=\"100.64.0.0\/10,127.0.0.1\/32\" /" "$CFG"
+            fi
+            grep -o "allowedNetworks=\"[^\"]*\"" "$CFG"
+          '
+          # Restart only the plex container so the preference takes effect.
+          kubectl exec "${POD}" -n "${NS}" -c plex -- kill -TERM 1 || true
+          sleep 5
+          kubectl wait --for=condition=ready "pod/${POD}" -n "${NS}" --timeout=8m
+          # Re-establish the tailnet port-forward (old one died with the container).
+          pkill -f "port-forward.*32400" 2>/dev/null || true
+          kubectl port-forward "svc/${RELEASE}-plexkubedev" \
+            --address "${TS_IP:?}" 32400:32400 -n "${NS}" >/tmp/pf-ts2.log 2>&1 &
+          disown $!
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 5 "http://${TS_IP}:32400/identity" >/dev/null; then
+              echo "Plex back up with tailnet access allowed."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Plex did not come back after allowedNetworks restart."
+          exit 1
+
+      # With allowedNetworks set above, the library API accepts tokenless
+      # requests from both the port-forward and tailnet peers.
       - name: Create Plex library over the media mount and wait for items
         run: |
           set -euo pipefail
