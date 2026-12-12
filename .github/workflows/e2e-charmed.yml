@@ -149,6 +149,19 @@ jobs:
           sudo lxd waitready --timeout 300 || true
           sudo lxd init --auto
           sudo lxc network set lxdbr0 ipv6.address none
+          # GitHub-hosted runners run Docker, whose iptables layout routes all
+          # forwarded traffic through DOCKER-USER; LXD bridge traffic is
+          # dropped there, so containers get DNS but zero egress (apt inside
+          # the juju bootstrap container timed out on every IPv4 address).
+          # Mirror canonical/setup-lxd: accept bridge traffic via DOCKER-USER.
+          for table in iptables ip6tables; do
+            if sudo "${table}" -nL DOCKER-USER >/dev/null 2>&1; then
+              sudo "${table}" -I DOCKER-USER -i lxdbr0 -j ACCEPT
+              sudo "${table}" -I DOCKER-USER -o lxdbr0 \
+                -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+              echo "${table}: DOCKER-USER accept rules added for lxdbr0"
+            fi
+          done
           # Juju's LXD containers need mount-syscall interception to provision
           # storage. These are the LXD 5.x key names; `fuse`/`mmount` do not
           # exist in any release, so tolerate per-key rejections and dump the
