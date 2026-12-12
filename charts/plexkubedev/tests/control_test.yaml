@@ -1,0 +1,153 @@
+suite: Control sidecar
+templates:
+  # configmap.yaml and secret.yaml must be loaded so the deployment's
+  # checksum annotations (which include their rendered content) can resolve.
+  - deployment.yaml
+  - configmap.yaml
+  - secret.yaml
+tests:
+  - it: does not render the control sidecar by default
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    asserts:
+      # Only storage + plex by default.
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: storage
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: plex
+      - notExists:
+          path: spec.template.spec.containers[2]
+      # No control-state volume (default volumes: media, cache, config, scripts).
+      - notExists:
+          path: spec.template.spec.volumes[4]
+
+  - it: renders the control sidecar when enabled alongside teldrive
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    set:
+      control.enabled: true
+      teldrive.enabled: true
+    asserts:
+      # Container order: storage, control, postgres, teldrive, plex.
+      - equal:
+          path: spec.template.spec.containers[0].name
+          value: storage
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: control
+      - equal:
+          path: spec.template.spec.containers[1].securityContext.privileged
+          value: true
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: TS_HOSTNAME
+            value: plex-control
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: RCLONE_REMOTE_NAME
+            value: s4
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: TELEDRIVE_API_HOST
+            value: http://127.0.0.1:8080
+      - equal:
+          path: spec.template.spec.containers[1].envFrom[0].secretRef.name
+          value: RELEASE-NAME-plexkubedev-s4
+      - equal:
+          path: spec.template.spec.containers[1].envFrom[1].secretRef.name
+          value: RELEASE-NAME-plexkubedev-teldrive
+      - equal:
+          path: spec.template.spec.containers[1].livenessProbe.exec.command
+          value: ["/bin/sh", "/usr/local/bin/probe.sh"]
+      - contains:
+          path: spec.template.spec.containers[1].volumeMounts
+          content:
+            name: control-state
+            mountPath: /var/lib/tailscale
+      - contains:
+          path: spec.template.spec.containers[1].volumeMounts
+          content:
+            name: media
+            mountPath: /media
+            mountPropagation: HostToContainer
+      # Volumes: media, cache, config, teldrive-db, control-state, scripts.
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: control-state
+            emptyDir: {}
+
+  - it: renders the control sidecar without teldrive env wiring
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    set:
+      control.enabled: true
+    asserts:
+      # Container order: storage, control, plex.
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: control
+      - equal:
+          path: spec.template.spec.containers[2].name
+          value: plex
+      - notExists:
+          path: spec.template.spec.containers[1].envFrom[1]
+      # env by default: TS_HOSTNAME, LAUNCHPAD_SSHKEYS_URL, GITHUB_SSHKEYS_URL,
+      # RCLONE_REMOTE_NAME, S4_REMOTE_PATH (launchpad/github URLs have non-empty
+      # defaults) — index 5 must not exist and no TELEDRIVE_API_HOST.
+      - notExists:
+          path: spec.template.spec.containers[1].env[5]
+      - notContains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: TELEDRIVE_API_HOST
+      # Volumes: media, cache, config, control-state, scripts.
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: control-state
+            emptyDir: {}
+
+  - it: passes tailscale credentials and key URLs through
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    set:
+      control.enabled: true
+      control.tailscale.authkey: tskey-auth-example
+      control.tailscale.oauthClientId: k1234567890abcdef
+      control.tailscale.oauthClientSecret: oauthsecret
+      control.authorizedKeys.extra: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample"
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: TS_AUTHKEY
+            value: tskey-auth-example
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: TS_OAUTH_CLIENT_ID
+            value: k1234567890abcdef
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: TS_OAUTH_CLIENT_SECRET
+            value: oauthsecret
+      - contains:
+          path: spec.template.spec.containers[1].env
+          content:
+            name: AUTHORIZED_KEYS_EXTRA
+            value: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample"

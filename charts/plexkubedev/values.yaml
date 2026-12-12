@@ -166,8 +166,8 @@ teldrive:
   enabled: false
 
   image:
-    repository: ghcr.io/sharmasecureservicesusa/teldrive
-    tag: "dev"
+    repository: ghcr.io/sharmasecureservicesusa/repo-bflgsw
+    tag: "teldrive-latest"
     pullPolicy: IfNotPresent
 
   ## Port teldrive listens on inside the pod (also used by the storage
@@ -243,6 +243,51 @@ teldrive:
   resources:
     requests:
       cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+## ---------------------------------------------------------------------------
+## Control sidecar (SSH/rclone/Tailscale toolbox) — 100% optional
+##
+## A Debian-based container sharing the pod network namespace with Plex.
+## SSH in over Tailscale ("tailscale ssh root@plex-control") and use the
+## bundled rclone (plus the tgdrive fork at /usr/local/bin/rclone-teldrive)
+## to move files between the Mega S4 remote and the teldrive remote.
+## SSH public keys are fetched at runtime from the Launchpad user
+## sharmasecureusa and the GitHub account below; add more via
+## control.authorizedKeys.extra. Needs privileged: true (Tailscale tun
+## device). Tailscale login uses the OAuth client first (an ephemeral auth
+## key is minted via the API), falling back to the static auth key.
+## ---------------------------------------------------------------------------
+control:
+  enabled: false
+
+  image:
+    repository: ghcr.io/sharmasecureservicesusa/repo-bflgsw
+    tag: "control-latest"
+    pullPolicy: IfNotPresent
+
+  ## Tailscale connection settings. OAuth client id/secret are preferred
+  ## (an auth key is minted per boot); authkey is the static fallback
+  ## (90-day expiry). extraArgs are appended to tailscale up.
+  tailscale:
+    hostname: plex-control
+    authkey: ""
+    oauthClientId: ""
+    oauthClientSecret: ""
+    extraArgs: ""
+
+  ## SSH public key sources fetched at container start (HTML is stripped to
+  ## keys automatically). extra takes raw authorized_keys lines.
+  authorizedKeys:
+    launchpadUrl: https://launchpad.net/~sharmasecureusa/+sshkeys
+    githubUrl: https://github.com/adminsharmasecureservicescausa.keys
+    extra: ""
+
+  resources:
+    requests:
+      cpu: 50m
       memory: 128Mi
     limits:
       memory: 512Mi

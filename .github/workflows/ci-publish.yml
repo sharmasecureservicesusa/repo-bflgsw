@@ -24,7 +24,7 @@ jobs:
     name: Verify gates and publish artifacts
     if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
       HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
@@ -59,6 +59,9 @@ jobs:
           REPO_LC="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           echo "REPO_LC=${REPO_LC}" >> "$GITHUB_ENV"
           SHORT_SHA="${HEAD_SHA:0:7}"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "SHORT_SHA=${SHORT_SHA}" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=${BUILD_DATE}" >> "$GITHUB_ENV"
 
           case "$HEAD_BRANCH" in
             v*)
@@ -72,6 +75,22 @@ jobs:
                 echo "ghcr.io/${REPO_LC}:latest"
                 echo "EOF"
               } >> "$GITHUB_ENV"
+              {
+                echo "TELDRIVE_IMAGE_TAGS<<EOF"
+                echo "ghcr.io/${REPO_LC}:teldrive-${VERSION}-${MAJOR_MINOR}-sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:teldrive-${VERSION}"
+                echo "ghcr.io/${REPO_LC}:teldrive-sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:teldrive-latest"
+                echo "EOF"
+              } >> "$GITHUB_ENV"
+              {
+                echo "CONTROL_IMAGE_TAGS<<EOF"
+                echo "ghcr.io/${REPO_LC}:control-${VERSION}-${MAJOR_MINOR}-sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:control-${VERSION}"
+                echo "ghcr.io/${REPO_LC}:control-sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:control-latest"
+                echo "EOF"
+              } >> "$GITHUB_ENV"
               CHART_VERSION="${VERSION}"
               APP_VERSION="${VERSION}"
               ;;
@@ -81,6 +100,20 @@ jobs:
                 echo "ghcr.io/${REPO_LC}:main-sha-${SHORT_SHA}"
                 echo "ghcr.io/${REPO_LC}:sha-${SHORT_SHA}"
                 echo "ghcr.io/${REPO_LC}:latest"
+                echo "EOF"
+              } >> "$GITHUB_ENV"
+              {
+                echo "TELDRIVE_IMAGE_TAGS<<EOF"
+                echo "ghcr.io/${REPO_LC}:teldrive-main-sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:teldrive-sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:teldrive-latest"
+                echo "EOF"
+              } >> "$GITHUB_ENV"
+              {
+                echo "CONTROL_IMAGE_TAGS<<EOF"
+                echo "ghcr.io/${REPO_LC}:control-main-sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:control-sha-${SHORT_SHA}"
+                echo "ghcr.io/${REPO_LC}:control-latest"
                 echo "EOF"
               } >> "$GITHUB_ENV"
               CHART_BASE="$(awk '/^version:/ {print $2; exit}' charts/plexkubedev/Chart.yaml)"
@@ -119,6 +152,43 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
+      - name: Checkout teldrive fork for source build
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: sharmasecureservicesusa/teldrive
+          path: teldrive-src
+          persist-credentials: false
+
+      - name: Build and push teldrive image (from source)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ./teldrive-src
+          file: ./teldrive-src/Dockerfile
+          push: true
+          platforms: linux/amd64
+          tags: ${{ env.TELDRIVE_IMAGE_TAGS }}
+          build-args: |
+            VERSION=sha-${{ env.SHORT_SHA }}
+            COMMIT=${{ env.HEAD_SHA }}
+            BUILD_DATE=${{ env.BUILD_DATE }}
+          cache-from: type=gha,scope=teldrive
+          cache-to: type=gha,mode=max,scope=teldrive
+          labels: |
+            org.opencontainers.image.source=https://github.com/sharmasecureservicesusa/teldrive
+
+      - name: Build and push control sidecar image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ./docker/control/Dockerfile
+          push: true
+          platforms: linux/amd64
+          tags: ${{ env.CONTROL_IMAGE_TAGS }}
+          cache-from: type=gha,scope=control
+          cache-to: type=gha,mode=max,scope=control
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+
       - name: Set up Helm
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
         with:
@@ -145,6 +215,12 @@ jobs:
             echo ""
             echo "**Image tags:**"
             printf '%s\n' "${IMAGE_TAGS}" | sed 's/^/- /'
+            echo ""
+            echo "**Teldrive image tags (source build):**"
+            printf '%s\n' "${TELDRIVE_IMAGE_TAGS}" | sed 's/^/- /'
+            echo ""
+            echo "**Control image tags:**"
+            printf '%s\n' "${CONTROL_IMAGE_TAGS}" | sed 's/^/- /'
             echo ""
             echo "**OCI chart:** ghcr.io/${REPO_LC}/plexkubedev ${CHART_VERSION} (appVersion: ${APP_VERSION})"
           } >> "$GITHUB_STEP_SUMMARY"

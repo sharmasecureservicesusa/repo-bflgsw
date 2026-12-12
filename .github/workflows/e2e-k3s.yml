@@ -212,14 +212,21 @@ jobs:
             CHART_REF="./charts/plexkubedev"
             VERSION_ARGS=()
           fi
+          SHORT_SHA="${GITHUB_SHA::7}"
           SET_ARGS=(
             --set "imagePullSecrets[0].name=ghcr-regcred"
             --set "s4.existingSecret=plex-s4"
             --set "plex.mediaMountPath=${MEDIA_PATH}"
             --set "storage.image.tag=${IMAGE_TAG}"
             --set "teldrive.enabled=true"
+            --set "teldrive.image.tag=teldrive-sha-${SHORT_SHA}"
             --set "teldrive.appId=${TELEGRAM_APP_ID}"
             --set "teldrive.appHash=${TELEGRAM_API_HASH}"
+            --set "control.enabled=true"
+            --set "control.image.tag=control-sha-${SHORT_SHA}"
+            --set "control.tailscale.oauthClientId=${TS_OAUTH_CLIENT_ID}"
+            --set "control.tailscale.oauthClientSecret=${TS_OAUTH_CLIENT_SECRET}"
+            --set "control.tailscale.authkey=${TS_AUTHKEY}"
           )
           echo "Deploying ${CHART_REF} into ${NS}/${RELEASE} (media mount: ${MEDIA_PATH})..."
           helm upgrade --install "${RELEASE}" "${CHART_REF}" \
@@ -232,6 +239,51 @@ jobs:
           kubectl wait --for=condition=ready pod \
             -l "app.kubernetes.io/instance=${RELEASE}" \
             -n "${NS}" --timeout=15m
+
+      - name: Verify control sidecar
+        run: |
+          set -euo pipefail
+          POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
+            -o jsonpath='{.items[0].metadata.name}')"
+          echo "Pod: ${POD}"
+          echo "--- sshd is running:"
+          kubectl exec "${POD}" -n "${NS}" -c control -- pgrep -x sshd
+          echo "--- rclone config contents:"
+          kubectl exec "${POD}" -n "${NS}" -c control -- cat /root/.config/rclone/rclone.conf
+          RC_COUNT="$(kubectl exec "${POD}" -n "${NS}" -c control -- \
+            sh -c "grep -c '^\[' /root/.config/rclone/rclone.conf || true")"
+          echo "rclone remotes in config: ${RC_COUNT}"
+          if [ "${RC_COUNT}" -lt 1 ]; then
+            echo "::error::control rclone.conf contains no remotes"
+            exit 1
+          fi
+          echo "--- rclone listremotes:"
+          kubectl exec "${POD}" -n "${NS}" -c control -- rclone listremotes
+
+          echo "--- waiting for the control node to join the tailnet..."
+          TS_OK=0
+          for i in $(seq 1 18); do
+            if kubectl exec "${POD}" -n "${NS}" -c control -- tailscale status >/dev/null 2>&1; then
+              TS_OK=1
+              break
+            fi
+            sleep 10
+          done
+          if [ "${TS_OK}" -ne 1 ]; then
+            echo "::warning::control sidecar did not join the tailnet (non-fatal)."
+            kubectl logs "${POD}" -n "${NS}" -c control --tail=100 || true
+          else
+            echo "control sidecar joined the tailnet:"
+            kubectl exec "${POD}" -n "${NS}" -c control -- tailscale status
+          fi
+
+          echo "--- runner-side view of plex-control (informational):"
+          tailscale status | grep plex-control || echo "::warning::plex-control not visible from runner"
+          if timeout 20 tailscale ssh root@plex-control echo CONNECTED; then
+            echo "Tailscale SSH into the control sidecar works."
+          else
+            echo "::warning::tailscale ssh to plex-control failed (non-fatal)"
+          fi
 
       - name: Run helm test hook
         run: helm test "${RELEASE}" -n "${NS}"
@@ -306,6 +358,8 @@ jobs:
             kubectl logs "${POD}" -n "${NS}" -c postgres --tail=200 || true
             echo "=== teldrive container logs ==="
             kubectl logs "${POD}" -n "${NS}" -c teldrive --tail=200 || true
+            echo "=== control container logs ==="
+            kubectl logs "${POD}" -n "${NS}" -c control --tail=200 || true
           fi
 
       - name: Leave the Tailscale network

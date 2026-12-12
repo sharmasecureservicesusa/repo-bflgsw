@@ -112,6 +112,11 @@ jobs:
             --from-literal=S4_MEDIA_BUCKET="${S4_MEDIA_BUCKET}" \
             --dry-run=client -o yaml | kubectl apply -f -
 
+      - name: Checkout chart sources (for version fallback)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
       - name: Compute chart reference
         run: |
           REPO_LC="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
@@ -126,10 +131,16 @@ jobs:
       - name: Deploy chart (helm upgrade --install)
         run: |
           set -euo pipefail
-          VERSION_ARGS=()
-          if [ -n "${CHART_VERSION:-}" ]; then
-            VERSION_ARGS=(--version "${CHART_VERSION}")
+          # helm 3.19 fails to resolve "latest" against GHCR tag listings
+          # ("Could not locate a version matching provided version string"),
+          # so an explicit --version is always required. ci-publish tags
+          # branch builds as <Chart.yaml version>-sha-<short sha>.
+          if [ -z "${CHART_VERSION:-}" ]; then
+            CHART_BASE="$(awk '/^version:/ {print $2; exit}' charts/plexkubedev/Chart.yaml)"
+            CHART_VERSION="${CHART_BASE}-sha-${GITHUB_SHA::7}"
+            echo "chart_version input empty; falling back to ${CHART_VERSION}"
           fi
+          VERSION_ARGS=(--version "${CHART_VERSION}")
           SET_ARGS=(
             --set "imagePullSecrets[0].name=ghcr-regcred"
             --set "s4.existingSecret=plex-s4"

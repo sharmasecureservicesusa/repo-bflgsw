@@ -359,7 +359,13 @@ jobs:
             CHART_REF="./charts/plexkubedev"
           fi
           VERSION_ARGS=()
-          if [ -n "${CHART_VERSION:-}" ]; then
+          if [ "${CHART_SOURCE}" = "ghcr" ]; then
+            # helm 3.19 fails to resolve "latest" against GHCR tag listings,
+            # so an explicit --version is always required for the OCI source.
+            if [ -z "${CHART_VERSION:-}" ]; then
+              CHART_BASE="$(awk '/^version:/ {print $2; exit}' charts/plexkubedev/Chart.yaml)"
+              CHART_VERSION="${CHART_BASE}-sha-${GITHUB_SHA::7}"
+            fi
             VERSION_ARGS=(--version "${CHART_VERSION}")
           fi
           SET_ARGS=(

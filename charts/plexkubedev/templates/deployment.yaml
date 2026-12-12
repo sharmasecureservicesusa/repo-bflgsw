@@ -3,6 +3,7 @@
 {{- $s4ExistingSecret := .Values.s4.existingSecret -}}
 {{- $teldriveEnabled := .Values.teldrive.enabled -}}
 {{- $teldriveExistingSecret := .Values.teldrive.existingSecret -}}
+{{- $controlEnabled := .Values.control.enabled -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -171,6 +172,82 @@ spec:
             - name: media
               mountPath: {{ .Values.storage.mergerfsMountPoint }}
               mountPropagation: Bidirectional
+        {{- if $controlEnabled }}
+        # ------------------------------------------------------------------
+        # Control sidecar: Debian toolbox sharing the pod network. SSH in
+        # over Tailscale and use rclone (incl. the tgdrive fork for the
+        # teldrive backend) to move files between Mega S4 and teldrive.
+        # ------------------------------------------------------------------
+        - name: control
+          image: "{{ .Values.control.image.repository }}:{{ .Values.control.image.tag }}"
+          imagePullPolicy: {{ .Values.control.image.pullPolicy }}
+          # Tailscale needs the /dev/net/tun device (created at runtime).
+          securityContext:
+            privileged: true
+          env:
+            - name: TS_HOSTNAME
+              value: {{ .Values.control.tailscale.hostname | quote }}
+            {{- with .Values.control.tailscale.authkey }}
+            - name: TS_AUTHKEY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.control.tailscale.oauthClientId }}
+            - name: TS_OAUTH_CLIENT_ID
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.control.tailscale.oauthClientSecret }}
+            - name: TS_OAUTH_CLIENT_SECRET
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.control.tailscale.extraArgs }}
+            - name: TS_EXTRA_ARGS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.control.authorizedKeys.launchpadUrl }}
+            - name: LAUNCHPAD_SSHKEYS_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.control.authorizedKeys.githubUrl }}
+            - name: GITHUB_SSHKEYS_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.control.authorizedKeys.extra }}
+            - name: AUTHORIZED_KEYS_EXTRA
+              value: {{ . | quote }}
+            {{- end }}
+            - name: RCLONE_REMOTE_NAME
+              value: {{ .Values.storage.rcloneRemoteName | quote }}
+            - name: S4_REMOTE_PATH
+              value: {{ .Values.s4.remotePath | quote }}
+            {{- if $teldriveEnabled }}
+            - name: TELEDRIVE_API_HOST
+              value: {{ printf "http://127.0.0.1:%d" (int .Values.teldrive.port) | quote }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ include "plexkubedev.s4SecretName" . }}
+            {{- if $teldriveEnabled }}
+            - secretRef:
+                name: {{ include "plexkubedev.teldriveSecretName" . }}
+            {{- end }}
+          livenessProbe:
+            exec:
+              command: ["/bin/sh", "/usr/local/bin/probe.sh"]
+            periodSeconds: 60
+            timeoutSeconds: 10
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.control.resources | nindent 12 }}
+          volumeMounts:
+            - name: control-state
+              mountPath: /var/lib/tailscale
+            - name: cache
+              mountPath: /cache
+            - name: media
+              mountPath: {{ .Values.plex.mediaMountPath }}
+              # See the mount the storage sidecar published.
+              mountPropagation: HostToContainer
+        {{- end }}
         {{- if $teldriveEnabled }}
         # ------------------------------------------------------------------
         # Teldrive stack: PostgreSQL + teldrive (Telegram-backed cloud
@@ -362,6 +439,12 @@ spec:
         - name: teldrive-db
           persistentVolumeClaim:
             claimName: {{ include "plexkubedev.teldriveDbClaimName" . }}
+        {{- end }}
+        {{- if $controlEnabled }}
+        # Tailscale state (persisted across container restarts so the node
+        # keeps its tailscale identity; ephemeral key = pod lifetime).
+        - name: control-state
+          emptyDir: {}
         {{- end }}
         - name: scripts
           configMap:
