@@ -403,7 +403,6 @@ jobs:
           # browser check, so serve the media mount over plain HTTP instead.
           # rclone is already installed in the control sidecar by design.
           kubectl exec "${POD}" -n "${NS}" -c control -- sh -c "
-            pkill -f 'rclone serve http' 2>/dev/null || true
             nohup rclone serve http --addr 0.0.0.0:8080 '${MEDIA_PATH}' >/tmp/e2e-rclone-serve.log 2>&1 &
             sleep 1
           "
@@ -472,7 +471,7 @@ jobs:
             -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
           if [ -n "${POD}" ]; then
             kubectl exec "${POD}" -n "${NS}" -c control -- \
-              sh -c "pkill -f 'rclone serve http' 2>/dev/null || true" || true
+              sh -c "pkill -x rclone 2>/dev/null || true" || true
             kubectl exec "${POD}" -n "${NS}" -c control -- tailscale set --ssh=true || true
           fi
 
