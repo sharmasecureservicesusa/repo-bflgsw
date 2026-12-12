@@ -509,12 +509,15 @@ jobs:
             kubectl describe pod "${POD}" -n "${NS}" || true
             echo "=== mount propagation diagnostics ==="
             kubectl exec "${POD}" -n "${NS}" -c storage -- \
-              sh -c 'grep -E "mergerfs|/mnt/media|/mnt/remote" /proc/mounts; echo ---; findmnt -o TARGET,PROPAGATION,FSTYPE -R /mnt/media 2>/dev/null | head -20' || true
+              sh -c 'grep -E "mergerfs|/mnt/***|/mnt/remote" /proc/self/mountinfo; echo ---; grep -E "mergerfs|/mnt/***|/mnt/remote" /proc/mounts' || true
             kubectl exec "${POD}" -n "${NS}" -c plex -- \
-              sh -c 'grep -E "mergerfs|stream-media" /proc/mounts; echo ---; findmnt -o TARGET,PROPAGATION,FSTYPE -R /media 2>/dev/null | head -20' || true
-            sudo findmnt -o TARGET,PROPAGATION,FSTYPE -R /var/lib/kubelet/pods 2>/dev/null | grep -E "PROPAGATION|empty-dir/media" | head -20 || true
-            echo "=== S4 bucket top level (names only) ==="
-            kubectl exec "${POD}" -n "${NS}" -c storage -- rclone lsd s4: 2>&1 | head -20 || true
+              sh -c 'grep -E "mergerfs|stream-***" /proc/self/mountinfo; echo ---; grep -E "mergerfs|stream-***" /proc/mounts' || true
+            echo "--- host mountinfo for the pod volumes ---"
+            sudo grep -E "empty-dir/***|volumes/kubernetes.io~empty-dir" /proc/self/mountinfo | head -20 || true
+            echo "--- host root propagation ---"
+            sudo findmnt -o TARGET,PROPAGATION / || true
+            echo "--- storage view of the S4 remote mount ---"
+            kubectl exec "${POD}" -n "${NS}" -c storage -- ls -la /mnt/remote | head -20 || true
             echo "=== storage container logs ==="
             kubectl logs "${POD}" -n "${NS}" -c storage --tail=200 || true
             echo "=== plex container logs ==="
