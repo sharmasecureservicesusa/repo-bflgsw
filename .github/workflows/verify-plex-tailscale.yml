@@ -96,10 +96,18 @@ jobs:
       - name: Open SSH session (try candidate users)
         run: |
           set -euo pipefail
+          if timeout 8 bash -c "exec 3<>/dev/tcp/${SSH_HOST}/${SSH_PORT}" 2>/dev/null; then
+            echo "TCP preflight: ${SSH_HOST}:${SSH_PORT} reachable"
+          else
+            echo "TCP preflight: ${SSH_HOST}:${SSH_PORT} NOT reachable (refused or filtered)"
+          fi
           SSH_USER=""
           for u in ${SSH_USERS}; do
             echo "Trying ${u}@${SSH_HOST}:${SSH_PORT} ..."
-            if "${SSH_BINDIR}/dsh" "${u}@${SSH_HOST}" 'echo __SSH_OK__' 2>/dev/null | grep -q __SSH_OK__; then
+            OUT=$("${SSH_BINDIR}/dsh" "${u}@${SSH_HOST}" 'echo __SSH_OK__' 2>&1 || true)
+            echo "--- ssh output (first 15 lines) ---"
+            echo "${OUT}" | head -15
+            if echo "${OUT}" | grep -q __SSH_OK__; then
               SSH_USER="${u}"
               break
             fi

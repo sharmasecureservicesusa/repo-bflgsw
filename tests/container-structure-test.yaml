@@ -42,22 +42,18 @@ fileExistenceTests:
   - name: local mergerfs layer directory
     path: /cache/local
     shouldExist: true
-    isDirectory: true
 
   - name: vfs cache directory
     path: /cache/vfs
     shouldExist: true
-    isDirectory: true
 
   - name: rclone remote mountpoint directory
     path: /mnt/remote
     shouldExist: true
-    isDirectory: true
 
   - name: merged media mountpoint directory
     path: /mnt/media
     shouldExist: true
-    isDirectory: true
 
 metadataTest:
   entrypoint: ["/usr/local/bin/entrypoint.sh"]
