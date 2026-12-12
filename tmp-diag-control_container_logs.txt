@@ -1,0 +1,139 @@
+[control] 2026-12-12T12:29:17Z control sidecar starting (hostname=plex-control, interval=30)
+[control] 2026-12-12T12:29:17Z Fetching SSH keys from https://launchpad.net/~sharmasecureusa/+sshkeys
+[control] 2026-12-12T12:29:18Z Fetching SSH keys from https://github.com/adminsharmasecureservicescausa.keys
+[control] 2026-12-12T12:29:18Z authorized_keys installed (20 keys)
+[control] 2026-12-12T12:29:18Z rclone config written to /root/.config/rclone/rclone.conf (s4: s4***: teldrive: )
+[control] 2026-12-12T12:29:18Z sshd started (pid 119)
+[control] 2026-12-12T12:29:18Z tailscaled started (pid 121)
+[control] 2026-12-12T12:29:18Z entering supervise loop
+Server listening on 0.0.0.0 port 22.
+Server listening on :: port 22.
+TPM: error opening: stat /dev/tpmrm0: no such file or directory
+2026/12/12 12:29:18 Program starting: v1.106.5-t051131ddb-g8132bfeb0, Go 1.27.4: []string{"tailscaled", "--state=/var/lib/tailscale/tailscaled.state", "--statedir=/var/lib/tailscale"}
+2026/12/12 12:29:18 LogID: b558a4592667d0109f69ce12e0536e6d1a1fd20676aefbfaf4c62ad312967c55
+2026/12/12 12:29:18 logpolicy: using system state directory "/var/lib/tailscale"
+logpolicy.ConfigFromFile /var/lib/tailscale/tailscaled.log.conf: open /var/lib/tailscale/tailscaled.log.conf: no such file or directory
+logpolicy.Config.Validate for /var/lib/tailscale/tailscaled.log.conf: config is nil
+2026/12/12 12:29:18 dns: [rc=unknown ret=direct]
+2026/12/12 12:29:18 dns: using "direct" mode
+2026/12/12 12:29:18 dns: using *dns.directManager
+2026/12/12 12:29:18 dns: inotify: context canceled
+2026/12/12 12:29:18 router: enumerating tailscale0 addresses for cleanup failed: failed to look up link "tailscale0": Link not found
+2026/12/12 12:29:18 wgengine.NewUserspaceEngine(tun "tailscale0") ...
+2026/12/12 12:29:18 opened 16 of 16 TUN queues
+2026/12/12 12:29:18 dns: [rc=unknown ret=direct]
+2026/12/12 12:29:18 dns: using "direct" mode
+2026/12/12 12:29:18 dns: using *dns.directManager
+2026/12/12 12:29:18 link state: interfaces.State{defaultRoute=eth0 ifs={eth0:[10.42.0.9/24 llu6]} v4=true v6=false}
+2026/12/12 12:29:18 router: portUpdate(port=45287, network=udp6)
+2026/12/12 12:29:18 router: using firewall mode pref 
+2026/12/12 12:29:18 magicsock: disco key = d:d2238d168dbfa02e
+2026/12/12 12:29:18 Creating WireGuard device...
+2026/12/12 12:29:18 Bringing WireGuard device up...
+2026/12/12 12:29:18 external route: up
+2026/12/12 12:29:18 Bringing router up...
+2026/12/12 12:29:18 router: default choosing iptables
+2026/12/12 12:29:18 router: netfilter running in iptables mode v6 = true, v6filter = true, v6nat = true
+2026/12/12 12:29:18 router: portUpdate(port=35773, network=udp4)
+2026/12/12 12:29:18 Clearing router settings...
+2026/12/12 12:29:18 Starting network monitor...
+2026/12/12 12:29:18 Engine created.
+2026/12/12 12:29:18 logtail: internet back up
+2026/12/12 12:29:18 monitor: gateway and self IP changed: gw=10.42.0.1 self=10.42.0.9
+2026/12/12 12:29:18 pm: migrating "_daemon" profile to new format
+2026/12/12 12:29:18 logpolicy: using system state directory "/var/lib/tailscale"
+2026/12/12 12:29:18 linkChange: in state NoState; PAC or proxyConfig changed; updating routes
+2026/12/12 12:29:18 got LocalBackend in 27ms
+2026/12/12 12:29:18 Start
+2026/12/12 12:29:18 ipnext: active extensions: captiveportal, exitnodehealth, acme, portlist, posture, clientupdate, conn25, connreject, favorites, relayserver, routecheck, serviceclientprefs, taildrop
+2026/12/12 12:29:18 profile data directory: profile not found
+2026/12/12 12:29:18 Backend: logs: be:b558a4592667d0109f69ce12e0536e6d1a1fd20676aefbfaf4c62ad312967c55 fe:
+2026/12/12 12:29:18 Switching ipn state NoState -> NeedsLogin (WantRunning=false, nm=false)
+2026/12/12 12:29:18 blockEngineUpdates(true)
+2026/12/12 12:29:18 wgengine: Reconfig: configuring router
+2026/12/12 12:29:18 health(warnable=wantrunning-false): error: Tailscale is stopped.
+2026/12/12 12:29:18 wgengine: Reconfig: user dialer
+2026/12/12 12:29:18 wgengine: Reconfig: configuring DNS
+2026/12/12 12:29:18 dns: Set: {DefaultResolvers:[] Routes:{} SearchDomains:[] Hosts:0}
+2026/12/12 12:29:18 dns: Resolvercfg: {Routes:{} Hosts:0 LocalDomains:[], cloud="azure"}
+2026/12/12 12:29:18 dns: OScfg: {}
+[control] 2026-12-12T12:29:19Z WARN: Tailscale OAuth key minting failed: curl: (22) The requested URL returned error: 404
+[control] 2026-12-12T12:29:19Z tailscale up with static authkey
+2026/12/12 12:29:19 localapi: [POST] /localapi/v0/check-prefs
+2026/12/12 12:29:19 localapi: [POST] /localapi/v0/start
+2026/12/12 12:29:19 control: client.Shutdown ...
+2026/12/12 12:29:19 control: mapRoutine: exiting
+2026/12/12 12:29:19 control: authRoutine: exiting
+2026/12/12 12:29:19 control: updateRoutine: exiting
+2026/12/12 12:29:19 control: Client.Shutdown done.
+2026/12/12 12:29:19 Start
+2026/12/12 12:29:19 Start: updated prefs: Prefs{ra=false dns=true want=true ssh=true routes=[] statefulFiltering=false nf=on host="plex-control" update=check Persist=nil}, reason: [opts.UpdatePrefs]
+2026/12/12 12:29:19 generating new machine key
+2026/12/12 12:29:19 machine key written to store
+2026/12/12 12:29:19 profile data directory: profile not found
+2026/12/12 12:29:19 Backend: logs: be:b558a4592667d0109f69ce12e0536e6d1a1fd20676aefbfaf4c62ad312967c55 fe:
+2026/12/12 12:29:19 Switching ipn state NoState -> NeedsLogin (WantRunning=true, nm=false)
+2026/12/12 12:29:19 blockEngineUpdates(true)
+2026/12/12 12:29:19 health(warnable=warming-up): error: Tailscale is starting. Please wait.
+2026/12/12 12:29:19 health(warnable=wantrunning-false): ok
+2026/12/12 12:29:19 localapi: [POST] /localapi/v0/login-interactive
+2026/12/12 12:29:19 StartLoginInteractiveAs("root"): url=false
+2026/12/12 12:29:19 control: client.Login(2)
+2026/12/12 12:29:19 control: LoginInteractive -> regen=true
+2026/12/12 12:29:19 control: doLogin(regen=true, hasUrl=false)
+2026/12/12 12:29:20 control: control server key from https://controlplane.tailscale.com: ts2021=[fSeS+], legacy=[nlFWp]
+2026/12/12 12:29:20 control: Generating a new nodekey.
+2026/12/12 12:29:20 control: RegisterReq: onode= node=[FB2OJ] fup=false nks=false
+2026/12/12 12:29:20 control: RegisterReq: got response; nodeKeyExpired=false, machineAuthorized=true; authURL=false
+2026/12/12 12:29:20 blockEngineUpdates(false)
+2026/12/12 12:29:20 control: netmap: got new dial plan from control
+2026/12/12 12:29:20 active login: adminsharmasecureservicescausa@github
+2026/12/12 12:29:20 netmap: suggested exit node: no preferred DERP, try again later
+2026/12/12 12:29:20 Switching ipn state NeedsLogin -> Starting (WantRunning=true, nm=true)
+2026/12/12 12:29:20 magicsock: SetPrivateKey called (init)
+2026/12/12 12:29:20 wgengine: Reconfig: configuring router
+2026/12/12 12:29:20 router: enabling connmark-based rp_filter workaround
+2026/12/12 12:29:20 wgengine: Reconfig: user dialer
+2026/12/12 12:29:20 tsdial: bart table size: 12
+2026/12/12 12:29:20 wgengine: Reconfig: configuring DNS
+2026/12/12 12:29:20 dns: Set: {DefaultResolvers:[] Routes:{colobus-iguana.ts.net.:[] ts.net.:[199.247.155.53 2620:111:8007::53]}+65arpa SearchDomains:[colobus-iguana.ts.net.] Hosts:0}
+2026/12/12 12:29:20 dns: Resolvercfg: {Routes:{.:[10.43.0.10] ts.net.:[199.247.155.53 2620:111:8007::53]} Hosts:0 LocalDomains:[colobus-iguana.ts.net.]+65arpa, cloud="azure"}
+2026/12/12 12:29:20 dns: OScfg: {Nameservers:[100.100.100.100 fd7a:115c:a1e0::53] SearchDomains:[colobus-iguana.ts.net. plex.svc.cluster.local. svc.cluster.local. cluster.local. rk354id4ebouzckmp0hs0gpdea.phxx.internal.cloudapp.net.] }
+2026/12/12 12:29:20 rename of "/etc/resolv.conf" to "/etc/resolv.pre-tailscale-backup.conf" failed (rename /etc/resolv.conf /etc/resolv.pre-tailscale-backup.conf: device or resource busy), falling back to copy+delete
+2026/12/12 12:29:20 peerapi: serving on http://100.73.225.93:32953
+2026/12/12 12:29:20 peerapi: serving on http://[fd7a:115c:a1e0::e39:e15e]:47443
+2026/12/12 12:29:20 using tailnet default auto-update setting: true
+2026/12/12 12:29:20 EditPrefs: MaskedPrefs{AutoUpdate={Apply=true}}
+2026/12/12 12:29:20 posture: c2n: GET /posture/identity received
+2026/12/12 12:29:20 posture: c2n: posture identity disabled=true reported 0 serials 0 hwaddrs
+2026/12/12 12:29:20 control: controlhttp: forcing port 443 dial due to recent noise dial
+2026/12/12 12:29:21 magicsock: home DERP changing from derp-0 [0ms] to derp-17 [12ms] (forced=false)
+2026/12/12 12:29:21 magicsock: home is now derp-17 (lax)
+2026/12/12 12:29:21 magicsock: adding connection to derp-17 for home-keep-alive
+2026/12/12 12:29:21 magicsock: 1 active derp conns: derp-17=cr0s,wr0s
+2026/12/12 12:29:21 control: NetInfo: NetInfo{varies=true ipv6=false ipv6os=true udp=true icmpv4=false derp=#17 portmap= link="" firewallmode="ipt-default"}
+2026/12/12 12:29:21 derphttp.Client.Connect: connecting to derp-17 (lax)
+2026/12/12 12:29:21 magicsock: endpoints changed: 4.148.179.224:1028 (stun), 10.42.0.9:35773 (local)
+2026/12/12 12:29:21 Switching ipn state Starting -> Running (WantRunning=true, nm=true)
+2026/12/12 12:29:21 health(warnable=warming-up): ok
+2026/12/12 12:29:21 magicsock: derp-17 connected; connGen=1
+2026/12/12 12:29:21 magicsock: endpoints changed: 4.148.179.224:1025 (stun), 4.148.179.224:1028 (stun), 10.42.0.9:35773 (local)
+[control] 2026-12-12T12:29:51Z Tailscale connected: 100.73.225.93
+[control] 2026-12-12T12:29:51Z connect with: tailscale ssh root@plex-control
+2026/12/12 12:32:35 Received error: PollNetMap: unexpected EOF
+2026/12/12 12:32:35 control: controlhttp: forcing port 443 dial due to recent noise dial
+2026/12/12 12:32:36 control: netmap: got new dial plan from control
+2026/12/12 12:32:36 posture: c2n: GET /posture/identity received
+2026/12/12 12:32:36 posture: c2n: posture identity disabled=true reported 0 serials 0 hwaddrs
+2026/12/12 12:32:36 netmap: suggested exit node: ***-stream-ubuntu (nF1PcCgiW411CNTRL)
+2026/12/12 12:33:23 wgengine: Reconfig: configuring router
+2026/12/12 12:33:23 wgengine: Reconfig: user dialer
+2026/12/12 12:33:23 tsdial: bart table size: 11
+2026/12/12 12:33:23 wgengine: Reconfig: configuring DNS
+2026/12/12 12:33:23 dns: Set: {DefaultResolvers:[] Routes:{colobus-iguana.ts.net.:[] ts.net.:[199.247.155.53 2620:111:8007::53]}+65arpa SearchDomains:[colobus-iguana.ts.net.] Hosts:0}
+2026/12/12 12:33:23 dns: Resolvercfg: {Routes:{.:[10.43.0.10] ts.net.:[199.247.155.53 2620:111:8007::53]} Hosts:0 LocalDomains:[colobus-iguana.ts.net.]+65arpa, cloud="azure"}
+2026/12/12 12:33:23 dns: OScfg: {Nameservers:[100.100.100.100 fd7a:115c:a1e0::53] SearchDomains:[colobus-iguana.ts.net. plex.svc.cluster.local. svc.cluster.local. cluster.local. rk354id4ebouzckmp0hs0gpdea.phxx.internal.cloudapp.net.] }
+2026/12/12 12:33:23 logtail: internet back up
+2026/12/12 12:35:02 magicsock: endpoints changed: 4.148.179.224:1028 (stun), 10.42.0.9:35773 (local)
+2026/12/12 12:37:03 magicsock: endpoints changed: 4.148.179.224:1025 (stun), 4.148.179.224:1028 (stun), 10.42.0.9:35773 (local)
+2026/12/12 12:48:32 magicsock: endpoints changed: 4.148.179.224:1028 (stun), 10.42.0.9:35773 (local)

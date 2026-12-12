@@ -1,0 +1,250 @@
+Name:             plex-plexkubedev-57dc7c97cf-xb5lz
+Namespace:        plex
+Priority:         0
+Service Account:  plex-plexkubedev
+Node:             plexkubedev-e2e/10.0.0.7
+Start Time:       Sat, 12 Dec 2026 12:29:07 +0000
+Labels:           app.kubernetes.io/instance=plex
+app.kubernetes.io/name=plexkubedev
+pod-template-hash=57dc7c97cf
+Annotations:      <none>
+Status:           Running
+IP:               10.42.0.9
+IPs:
+IP:           10.42.0.9
+Controlled By:  ReplicaSet/plex-plexkubedev-57dc7c97cf
+Containers:
+storage:
+Container ID:   containerd://a87caaedeb6b840d77f8307224fc5facc9ab4302546e56fce5bc881d76d30d2d
+Image:          ghcr.io/sharmasecureservicesusa/repo-bflgsw:latest
+Image ID:       ghcr.io/sharmasecureservicesusa/repo-bflgsw@sha256:95f7f51a05f320d98285b0c9e434c14509c5e5717b7a41c18e590b2a732c2055
+Port:           <none>
+Host Port:      <none>
+State:          Running
+Started:      Sat, 12 Dec 2026 12:29:12 +0000
+Ready:          True
+Restart Count:  0
+Limits:
+memory:  2Gi
+Requests:
+cpu:      250m
+memory:   256Mi
+Liveness:   exec [/bin/sh /usr/local/bin/healthcheck.sh] delay=0s timeout=10s period=30s successThreshold=1 failureThreshold=6
+Readiness:  exec [/bin/sh /usr/local/bin/healthcheck.sh] delay=0s timeout=5s period=15s successThreshold=1 failureThreshold=3
+Startup:    exec [/bin/sh /usr/local/bin/healthcheck.sh] delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=60
+Environment Variables from:
+plex-s4                    Secret  Optional: false
+plex-plexkubedev-teldrive  Secret  Optional: false
+Environment:
+RCLONE_REMOTE_NAME:           s4
+RCLONE_MOUNT_POINT:           /mnt/remote
+MERGERFS_MOUNT_POINT:         /mnt/***
+LOCAL_LAYER_DIR:              /cache/local
+VFS_CACHE_DIR:                /cache/vfs
+RC_ADDR:                      127.0.0.1:5572
+MOUNT_TIMEOUT:                120
+S4_REMOTE_PATH:               
+VFS_CACHE_MODE:               full
+VFS_CACHE_MAX_SIZE:           30G
+VFS_READ_CHUNK_SIZE:          128M
+VFS_READ_CHUNK_SIZE_LIMIT:    1G
+VFS_DIR_CACHE_TIME:           1h
+VFS_BUFFER_SIZE:              64M
+VFS_READ_AHEAD:               512M
+RCLONE_EXTRA_ARGS:            
+MERGERFS_EXTRA_ARGS:          
+TELDRIVE_ENABLED:             true
+TELDRIVE_MOUNT_DIR:           /mnt/teldrive
+TELEDRIVE_API_HOST:           http://127.0.0.1:8080
+RC_TELDRIVE_ADDR:             127.0.0.1:5573
+TELDRIVE_VFS_CACHE_DIR:       /cache/vfs-teldrive
+TELDRIVE_VFS_CACHE_MODE:      full
+TELDRIVE_VFS_CACHE_MAX_SIZE:  10G
+Mounts:
+/cache/local from cache (rw,path="local")
+/cache/vfs from cache (rw,path="vfs")
+/cache/vfs-teldrive from cache (rw,path="vfs-teldrive")
+/mnt/*** from *** (rw)
+control:
+Container ID:   containerd://b429da18f7175811baee1aac81c599ba229c82b5864ff81ecf2b5dd3f0176876
+Image:          ghcr.io/sharmasecureservicesusa/repo-bflgsw:control-sha-3dc88f6
+Image ID:       ghcr.io/sharmasecureservicesusa/repo-bflgsw@sha256:15c5356c963a4ea13fc73eccdd29367110f9dfdadbe5f0df28f9df5b6ee9dcc5
+Port:           <none>
+Host Port:      <none>
+State:          Running
+Started:      Sat, 12 Dec 2026 12:29:17 +0000
+Ready:          True
+Restart Count:  0
+Limits:
+memory:  512Mi
+Requests:
+cpu:     50m
+memory:  128Mi
+Liveness:  exec [/bin/sh /usr/local/bin/probe.sh] delay=0s timeout=10s period=60s successThreshold=1 failureThreshold=3
+Environment Variables from:
+plex-s4                    Secret  Optional: false
+plex-plexkubedev-teldrive  Secret  Optional: false
+Environment:
+TS_HOSTNAME:             plex-control
+TS_AUTHKEY:              ***
+TS_OAUTH_CLIENT_ID:      ***
+TS_OAUTH_CLIENT_SECRET:  ***
+LAUNCHPAD_SSHKEYS_URL:   https://launchpad.net/~sharmasecureusa/+sshkeys
+GITHUB_SSHKEYS_URL:      https://github.com/adminsharmasecureservicescausa.keys
+RCLONE_REMOTE_NAME:      s4
+S4_REMOTE_PATH:          
+TELEDRIVE_API_HOST:      http://127.0.0.1:8080
+Mounts:
+/cache from cache (rw)
+/***/stream-***/ from *** (rw)
+/var/lib/tailscale from control-state (rw)
+postgres:
+Container ID:   containerd://c03f9065d8a961c8ee0f67644e91b7665160f918858091ea97387ac0cfeb7eba
+Image:          postgres:16-alpine
+Image ID:       docker.io/library/postgres@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+Port:           5432/TCP (postgres)
+Host Port:      0/TCP (postgres)
+State:          Running
+Started:      Sat, 12 Dec 2026 12:29:20 +0000
+Ready:          True
+Restart Count:  0
+Limits:
+memory:  512Mi
+Requests:
+cpu:      100m
+memory:   256Mi
+Liveness:   exec [pg_isready -U teldrive -d teldrive] delay=0s timeout=5s period=30s successThreshold=1 failureThreshold=5
+Readiness:  exec [pg_isready -U teldrive -d teldrive] delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=5
+Startup:    exec [pg_isready -U teldrive -d teldrive] delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=30
+Environment:
+POSTGRES_USER:      teldrive
+POSTGRES_DB:        teldrive
+POSTGRES_PASSWORD:  <set to the key 'POSTGRES_PASSWORD' in secret 'plex-plexkubedev-teldrive'>  Optional: false
+PGDATA:             /var/lib/postgresql/data/pg
+Mounts:
+/var/lib/postgresql/data from teldrive-db (rw)
+teldrive:
+Container ID:   containerd://24781ad83fcba93f3d8a7938f9eb29f9590fa3dc4dbc6627e3813a2d36dba8ce
+Image:          ghcr.io/sharmasecureservicesusa/repo-bflgsw:teldrive-sha-3dc88f6
+Image ID:       ghcr.io/sharmasecureservicesusa/repo-bflgsw@sha256:73ec7189e7a94a56c0125280b99ad8ed9ea4a1e1e26d96b6ec06fcdad91c39a1
+Port:           8080/TCP (teldrive)
+Host Port:      0/TCP (teldrive)
+State:          Waiting
+Reason:       CrashLoopBackOff
+Last State:     Terminated
+Reason:       Error
+Exit Code:    1
+Started:      Sat, 12 Dec 2026 12:45:26 +0000
+Finished:     Sat, 12 Dec 2026 12:45:26 +0000
+Ready:          False
+Restart Count:  8
+Limits:
+memory:  512Mi
+Requests:
+cpu:      100m
+memory:   128Mi
+Liveness:   http-get http://:teldrive/health/live delay=0s timeout=5s period=20s successThreshold=1 failureThreshold=5
+Readiness:  http-get http://:teldrive/health/ready delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=3
+Startup:    http-get http://:teldrive/health/ready delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=60
+Environment Variables from:
+plex-plexkubedev-teldrive  Secret  Optional: false
+Environment:
+TELDRIVE_HTTP_ADDRESS:  0.0.0.0:8080
+Mounts:                   <none>
+plex:
+Container ID:  containerd://6908af169f2889dd2169db5d494512d320ae1a5caeb7e8afb630af8839d9e62b
+Image:         plexinc/pms-docker:latest
+Image ID:      docker.io/plexinc/pms-docker@sha256:78be67b5a53da4ca21c9c78614486b9e54a39715f2c4eb558b451c7ff49e02ff
+Port:          32400/TCP (plex)
+Host Port:     0/TCP (plex)
+Command:
+/bin/bash
+/usr/local/bin/wait-for-***.sh
+State:          Running
+Started:      Sat, 12 Dec 2026 12:44:49 +0000
+Last State:     Terminated
+Reason:       Error
+Exit Code:    1
+Started:      Sat, 12 Dec 2026 12:39:28 +0000
+Finished:     Sat, 12 Dec 2026 12:44:29 +0000
+Ready:          False
+Restart Count:  3
+Liveness:       http-get http://:plex/identity delay=0s timeout=10s period=30s successThreshold=1 failureThreshold=5
+Readiness:      http-get http://:plex/identity delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=3
+Startup:        http-get http://:plex/identity delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=60
+Environment:
+PLEX_MEDIA_MOUNT_PATH:    /***/stream-***/
+PLEX_MEDIA_WAIT_TIMEOUT:  300
+TZ:                       UTC
+Mounts:
+/config from config (rw)
+/***/stream-***/ from *** (rw)
+/transcode from cache (rw,path="transcode")
+/usr/local/bin/wait-for-***.sh from scripts (ro,path="wait-for-***.sh")
+Conditions:
+Type                        Status
+PodReadyToStartContainers   True 
+Initialized                 True 
+Ready                       False 
+ContainersReady             False 
+PodScheduled                True 
+Volumes:
+***:
+Type:       EmptyDir (a temporary directory that shares a pod's lifetime)
+Medium:     
+SizeLimit:  <unset>
+cache:
+Type:       PersistentVolumeClaim (a reference to a PersistentVolumeClaim in the same namespace)
+ClaimName:  plex-plexkubedev-cache
+ReadOnly:   false
+config:
+Type:       PersistentVolumeClaim (a reference to a PersistentVolumeClaim in the same namespace)
+ClaimName:  plex-plexkubedev-config
+ReadOnly:   false
+teldrive-db:
+Type:       PersistentVolumeClaim (a reference to a PersistentVolumeClaim in the same namespace)
+ClaimName:  plex-plexkubedev-teldrive-db
+ReadOnly:   false
+control-state:
+Type:       EmptyDir (a temporary directory that shares a pod's lifetime)
+Medium:     
+SizeLimit:  <unset>
+scripts:
+Type:        ConfigMap (a volume populated by a ConfigMap)
+Name:        plex-plexkubedev-scripts
+Optional:    false
+QoS Class:       Burstable
+Node-Selectors:  <none>
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 300s
+node.kubernetes.io/unreachable:NoExecute op=Exists for 300s
+Events:
+Type     Reason     Age                   From               Message
+----     ------     ----                  ----               -------
+Normal   Scheduled  19m                   default-scheduler  Successfully assigned plex/plex-plexkubedev-57dc7c97cf-xb5lz to plexkubedev-e2e
+Normal   Pulling    19m                   kubelet            spec.containers{storage}: Pulling image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:latest"
+Normal   Pulled     19m                   kubelet            spec.containers{storage}: Successfully pulled image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:latest" in 4.067s (4.067s including waiting). Image size: 58365319 bytes.
+Normal   Created    19m                   kubelet            spec.containers{storage}: Container created
+Normal   Started    19m                   kubelet            spec.containers{storage}: Container started
+Normal   Pulling    19m                   kubelet            spec.containers{control}: Pulling image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:control-sha-3dc88f6"
+Normal   Pulled     19m                   kubelet            spec.containers{control}: Successfully pulled image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:control-sha-3dc88f6" in 5.22s (5.22s including waiting). Image size: 162124222 bytes.
+Normal   Created    19m                   kubelet            spec.containers{control}: Container created
+Normal   Started    19m                   kubelet            spec.containers{control}: Container started
+Normal   Pulling    19m                   kubelet            spec.containers{postgres}: Pulling image "postgres:16-alpine"
+Normal   Pulled     19m                   kubelet            spec.containers{postgres}: Successfully pulled image "postgres:16-alpine" in 2.76s (2.76s including waiting). Image size: 119010005 bytes.
+Normal   Created    19m                   kubelet            spec.containers{postgres}: Container created
+Normal   Started    19m                   kubelet            spec.containers{postgres}: Container started
+Normal   Pulling    19m                   kubelet            spec.containers{teldrive}: Pulling image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:teldrive-sha-3dc88f6"
+Normal   Pulled     19m                   kubelet            spec.containers{teldrive}: Successfully pulled image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:teldrive-sha-3dc88f6" in 3.541s (3.541s including waiting). Image size: 28893761 bytes.
+Normal   Pulling    19m                   kubelet            spec.containers{plex}: Pulling image "plexinc/pms-docker:latest"
+Warning  Unhealthy  19m                   kubelet            spec.containers{teldrive}: Startup probe failed: Get "http://10.42.0.9:8080/health/ready": dial tcp 10.42.0.9:8080: connect: connection refused
+Normal   Started    19m (x2 over 19m)     kubelet            spec.containers{teldrive}: Container started
+Normal   Pulled     19m                   kubelet            spec.containers{plex}: Successfully pulled image "plexinc/pms-docker:latest" in 3.273s (3.273s including waiting). Image size: 160598538 bytes.
+Normal   Created    19m                   kubelet            spec.containers{plex}: Container created
+Normal   Started    19m                   kubelet            spec.containers{plex}: Container started
+Normal   Pulled     19m (x2 over 19m)     kubelet            spec.containers{teldrive}: Container image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:teldrive-sha-3dc88f6" already present on machine and can be accessed by the pod
+Normal   Created    19m (x3 over 19m)     kubelet            spec.containers{teldrive}: Container created
+Warning  Unhealthy  18m (x6 over 19m)     kubelet            spec.containers{storage}: Startup probe failed: healthcheck: FAILED — mergerfs not mounted at /mnt/***
+Warning  Unhealthy  9m32s (x60 over 19m)  kubelet            spec.containers{plex}: Startup probe failed: Get "http://10.42.0.9:32400/identity": dial tcp 10.42.0.9:32400: connect: connection refused
+Normal   Killing    9m32s                 kubelet            spec.containers{plex}: Container plex failed startup probe, will be restarted
+Warning  BackOff    4m30s (x39 over 19m)  kubelet            spec.containers{teldrive}: Back-off restarting failed container teldrive in pod plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)
+Normal   Pulled     4m10s (x3 over 14m)   kubelet            spec.containers{plex}: Container image "plexinc/pms-docker:latest" already present on machine and can be accessed by the pod

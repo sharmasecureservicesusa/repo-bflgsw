@@ -150,7 +150,9 @@ build_mergerfs_args() {
     if [ "$TELDRIVE_ENABLED" = "true" ] && [ "$TELDRIVE_MOUNT_READY" -eq 1 ]; then
         _branches="${_branches}:${TELDRIVE_MOUNT_DIR}"
     fi
+    # Keep the supervised PID alive; daemonizing would look like a crash.
     printf '%s\n' \
+        "-f" \
         "$_branches" \
         "$MERGERFS_MOUNT_POINT" \
         "-o" \

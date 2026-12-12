@@ -158,6 +158,8 @@ assert_contains "RCLONE_EXTRA_ARGS appended (2/2)" "$args" "--uid=1000"
 
 # --- build_mergerfs_args --------------------------------------------------------------
 args=$(src_env "$VALID" 'build_mergerfs_args')
+first=$(printf '%s' "$args" | awk 'NR==1')
+check "mergerfs stays in foreground for supervision" "$([ "$first" = "-f" ] && echo 0 || echo 1)" 0
 assert_contains "mergerfs branches local+remote" "$args" "/cache/local:/mnt/remote"
 assert_contains "mergerfs mount point"           "$args" "/mnt/media"
 assert_contains "mergerfs allow_other"           "$args" "allow_other"

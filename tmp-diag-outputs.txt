@@ -1,0 +1,779 @@
+CHART_SOURCE: ghcr
+CHART_VERSION: 0.1.0-sha-3dc88f6
+IMAGE_TAG: latest
+MEDIA_PATH: /***/stream-***/
+RELEASE: plex
+NS: plex
+TS_OAUTH_CLIENT_ID: ***
+TS_OAUTH_CLIENT_SECRET: ***
+TS_AUTHKEY: ***
+TS_IP: 100.108.143.10
+KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+=== kubectl get pods -A ===
+NAMESPACE     NAME                                      READY   STATUS             RESTARTS         AGE   IP          NODE              NOMINATED NODE   READINESS GATES
+kube-system   coredns-b665f9f77-rpgmf                   1/1     Running            0                20m   10.42.0.3   plexkubedev-e2e   <none>           <none>
+kube-system   helm-install-gateway-api-crd-czfxl        0/1     Completed          0                20m   10.42.0.5   plexkubedev-e2e   <none>           <none>
+kube-system   local-path-provisioner-56c6584955-kckmd   1/1     Running            0                20m   10.42.0.2   plexkubedev-e2e   <none>           <none>
+kube-system   metrics-server-7ff696777f-4w5ws           1/1     Running            0                20m   10.42.0.4   plexkubedev-e2e   <none>           <none>
+plex          plex-plexkubedev-57dc7c97cf-xb5lz         3/5     CrashLoopBackOff   11 (3m33s ago)   20m   10.42.0.9   plexkubedev-e2e   <none>           <none>
+=== k3s service log (tail) ===
+Dec 12 12:33:32 runnervmdxvd2 k3s[3441]: I1212 12:33:32.367632    3441 scope.go:118] "RemoveContainer" containerID="5a75e80232d586ecf5cc02fa59343ffbed10c1aeae9f64d4fb99a5fc5af18e83"
+Dec 12 12:33:32 runnervmdxvd2 k3s[3441]: E1212 12:33:32.367766    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 2m40s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:34:27 runnervmdxvd2 k3s[3441]: I1212 12:34:27.778108    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:34:27 runnervmdxvd2 k3s[3441]: I1212 12:34:27.778242    3441 scope.go:118] "RemoveContainer" containerID="5a75e80232d586ecf5cc02fa59343ffbed10c1aeae9f64d4fb99a5fc5af18e83"
+Dec 12 12:34:27 runnervmdxvd2 k3s[3441]: I1212 12:34:27.778249    3441 scope.go:118] "RemoveContainer" containerID="3f7bb7c83cad5d793157dc39ede0c9fadbc34cb4d9b67b9261f9313fa8e329d8"
+Dec 12 12:34:27 runnervmdxvd2 k3s[3441]: E1212 12:34:27.814817    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 2m40s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:34:28 runnervmdxvd2 k3s[3441]: I1212 12:34:28.780792    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:34:28 runnervmdxvd2 k3s[3441]: I1212 12:34:28.780930    3441 scope.go:118] "RemoveContainer" containerID="5a75e80232d586ecf5cc02fa59343ffbed10c1aeae9f64d4fb99a5fc5af18e83"
+Dec 12 12:34:28 runnervmdxvd2 k3s[3441]: E1212 12:34:28.781033    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 2m40s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:34:29 runnervmdxvd2 k3s[3441]: I1212 12:34:29.782055    3441 scope.go:118] "RemoveContainer" containerID="5a75e80232d586ecf5cc02fa59343ffbed10c1aeae9f64d4fb99a5fc5af18e83"
+Dec 12 12:34:29 runnervmdxvd2 k3s[3441]: E1212 12:34:29.782173    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 2m40s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:34:37 runnervmdxvd2 k3s[3441]: I1212 12:34:37.899439    3441 scope.go:118] "RemoveContainer" containerID="5a75e80232d586ecf5cc02fa59343ffbed10c1aeae9f64d4fb99a5fc5af18e83"
+Dec 12 12:34:37 runnervmdxvd2 k3s[3441]: E1212 12:34:37.899576    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 2m40s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:35:09 runnervmdxvd2 k3s[3441]: I1212 12:35:09.367609    3441 scope.go:118] "RemoveContainer" containerID="5a75e80232d586ecf5cc02fa59343ffbed10c1aeae9f64d4fb99a5fc5af18e83"
+Dec 12 12:35:09 runnervmdxvd2 k3s[3441]: I1212 12:35:09.404685    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:35:09 runnervmdxvd2 k3s[3441]: I1212 12:35:09.831910    3441 scope.go:118] "RemoveContainer" containerID="5a75e80232d586ecf5cc02fa59343ffbed10c1aeae9f64d4fb99a5fc5af18e83"
+Dec 12 12:35:09 runnervmdxvd2 k3s[3441]: I1212 12:35:09.832193    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:35:09 runnervmdxvd2 k3s[3441]: I1212 12:35:09.832337    3441 scope.go:118] "RemoveContainer" containerID="209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49"
+Dec 12 12:35:09 runnervmdxvd2 k3s[3441]: E1212 12:35:09.832453    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:35:10 runnervmdxvd2 k3s[3441]: I1212 12:35:10.835630    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:35:10 runnervmdxvd2 k3s[3441]: I1212 12:35:10.835800    3441 scope.go:118] "RemoveContainer" containerID="209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49"
+Dec 12 12:35:10 runnervmdxvd2 k3s[3441]: E1212 12:35:10.835941    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:35:12 runnervmdxvd2 k3s[3441]: W1212 12:35:12.485309    3441 manager.go:1079] Failed to process watch event {EventType:0 Name:/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod56761341_7827_4a2d_9c4c_a2cf80a5bd6e.slice/cri-containerd-209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49.scope WatchSource:0}: not found: rpc error: code = NotFound desc = task 209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49 not found
+Dec 12 12:35:17 runnervmdxvd2 k3s[3441]: I1212 12:35:17.899418    3441 scope.go:118] "RemoveContainer" containerID="209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49"
+Dec 12 12:35:17 runnervmdxvd2 k3s[3441]: E1212 12:35:17.899538    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:36:45 runnervmdxvd2 k3s[3441]: I1212 12:36:45.368213    3441 scope.go:118] "RemoveContainer" containerID="209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49"
+Dec 12 12:36:45 runnervmdxvd2 k3s[3441]: E1212 12:36:45.368340    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:37:47 runnervmdxvd2 k3s[3441]: I1212 12:37:47.367966    3441 scope.go:118] "RemoveContainer" containerID="209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49"
+Dec 12 12:37:47 runnervmdxvd2 k3s[3441]: E1212 12:37:47.368094    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:38:49 runnervmdxvd2 k3s[3441]: time="2026-12-12T12:38:49Z" level=info msg="COMPACT compactRev=0 targetCompactRev=14 currentRev=1014"
+Dec 12 12:38:49 runnervmdxvd2 k3s[3441]: time="2026-12-12T12:38:49Z" level=info msg="COMPACT deleted 0 rows from 14 revisions in 362.909µs - compacted to 14/1014"
+Dec 12 12:38:49 runnervmdxvd2 k3s[3441]: time="2026-12-12T12:38:49Z" level=info msg="COMPACT compacted from 0 to 14 in 1 transactions over 0s"
+Dec 12 12:38:49 runnervmdxvd2 k3s[3441]: I1212 12:38:49.671459    3441 cidrallocator.go:278] updated ClusterIP allocator for Service CIDR 10.43.0.0/16
+Dec 12 12:39:17 runnervmdxvd2 k3s[3441]: I1212 12:39:17.367739    3441 scope.go:118] "RemoveContainer" containerID="209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49"
+Dec 12 12:39:17 runnervmdxvd2 k3s[3441]: E1212 12:39:17.367863    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:39:27 runnervmdxvd2 k3s[3441]: I1212 12:39:27.900115    3441 scope.go:118] "RemoveContainer" containerID="209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49"
+Dec 12 12:39:28 runnervmdxvd2 k3s[3441]: E1212 12:39:28.496609    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:39:29 runnervmdxvd2 k3s[3441]: I1212 12:39:29.127631    3441 scope.go:118] "RemoveContainer" containerID="3f7bb7c83cad5d793157dc39ede0c9fadbc34cb4d9b67b9261f9313fa8e329d8"
+Dec 12 12:39:29 runnervmdxvd2 k3s[3441]: I1212 12:39:29.127905    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:39:29 runnervmdxvd2 k3s[3441]: I1212 12:39:29.128047    3441 scope.go:118] "RemoveContainer" containerID="209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49"
+Dec 12 12:39:29 runnervmdxvd2 k3s[3441]: E1212 12:39:29.128167    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:39:37 runnervmdxvd2 k3s[3441]: I1212 12:39:37.899299    3441 scope.go:118] "RemoveContainer" containerID="209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49"
+Dec 12 12:39:37 runnervmdxvd2 k3s[3441]: E1212 12:39:37.899413    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:40:19 runnervmdxvd2 k3s[3441]: I1212 12:40:19.367854    3441 scope.go:118] "RemoveContainer" containerID="209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49"
+Dec 12 12:40:19 runnervmdxvd2 k3s[3441]: I1212 12:40:19.404602    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:40:20 runnervmdxvd2 k3s[3441]: I1212 12:40:20.192584    3441 scope.go:118] "RemoveContainer" containerID="209b2bbe0d0a6984aa0caa7c302041fb596b97babc33ced968903e40c4928e49"
+Dec 12 12:40:20 runnervmdxvd2 k3s[3441]: I1212 12:40:20.192860    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:40:20 runnervmdxvd2 k3s[3441]: I1212 12:40:20.192996    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:40:20 runnervmdxvd2 k3s[3441]: E1212 12:40:20.193110    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:40:22 runnervmdxvd2 k3s[3441]: W1212 12:40:22.484837    3441 manager.go:1079] Failed to process watch event {EventType:0 Name:/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod56761341_7827_4a2d_9c4c_a2cf80a5bd6e.slice/cri-containerd-267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2.scope WatchSource:0}: not found: rpc error: code = NotFound desc = task 267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2 not found
+Dec 12 12:40:27 runnervmdxvd2 k3s[3441]: I1212 12:40:27.899023    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:40:27 runnervmdxvd2 k3s[3441]: I1212 12:40:27.899163    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:40:27 runnervmdxvd2 k3s[3441]: E1212 12:40:27.899263    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:40:30 runnervmdxvd2 k3s[3441]: I1212 12:40:30.594694    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:40:30 runnervmdxvd2 k3s[3441]: E1212 12:40:30.594816    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:41:59 runnervmdxvd2 k3s[3441]: I1212 12:41:59.367887    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:41:59 runnervmdxvd2 k3s[3441]: E1212 12:41:59.368008    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:43:15 runnervmdxvd2 k3s[3441]: I1212 12:43:15.367591    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:43:15 runnervmdxvd2 k3s[3441]: E1212 12:43:15.367715    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:43:49 runnervmdxvd2 k3s[3441]: time="2026-12-12T12:43:49Z" level=info msg="COMPACT compactRev=14 targetCompactRev=143 currentRev=1143"
+Dec 12 12:43:49 runnervmdxvd2 k3s[3441]: time="2026-12-12T12:43:49Z" level=info msg="COMPACT deleted 15 rows from 129 revisions in 381.537µs - compacted to 143/1143"
+Dec 12 12:43:49 runnervmdxvd2 k3s[3441]: time="2026-12-12T12:43:49Z" level=info msg="COMPACT compacted from 14 to 143 in 1 transactions over 0s"
+Dec 12 12:44:29 runnervmdxvd2 k3s[3441]: I1212 12:44:29.473783    3441 scope.go:118] "RemoveContainer" containerID="1182ced62e95338fd905bb47f2c5fe01b0836157523fc74bba6cd9831c298be2"
+Dec 12 12:44:29 runnervmdxvd2 k3s[3441]: I1212 12:44:29.474023    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:44:29 runnervmdxvd2 k3s[3441]: I1212 12:44:29.474140    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:44:29 runnervmdxvd2 k3s[3441]: I1212 12:44:29.474145    3441 scope.go:118] "RemoveContainer" containerID="09e40c9b65e5927602f60f9e113d1ceb4282464274d95f6e4606ae5bc967fad2"
+Dec 12 12:44:29 runnervmdxvd2 k3s[3441]: E1212 12:44:29.474264    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="[failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\", failed to \"StartContainer\" for \"plex\" with CrashLoopBackOff: \"back-off 20s restarting failed container=plex pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"]" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:44:37 runnervmdxvd2 k3s[3441]: I1212 12:44:37.899198    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:44:37 runnervmdxvd2 k3s[3441]: I1212 12:44:37.899373    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:44:37 runnervmdxvd2 k3s[3441]: I1212 12:44:37.899380    3441 scope.go:118] "RemoveContainer" containerID="09e40c9b65e5927602f60f9e113d1ceb4282464274d95f6e4606ae5bc967fad2"
+Dec 12 12:44:37 runnervmdxvd2 k3s[3441]: E1212 12:44:37.899507    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="[failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\", failed to \"StartContainer\" for \"plex\" with CrashLoopBackOff: \"back-off 20s restarting failed container=plex pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"]" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:44:49 runnervmdxvd2 k3s[3441]: I1212 12:44:49.698370    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:44:49 runnervmdxvd2 k3s[3441]: I1212 12:44:49.698385    3441 scope.go:118] "RemoveContainer" containerID="09e40c9b65e5927602f60f9e113d1ceb4282464274d95f6e4606ae5bc967fad2"
+Dec 12 12:44:49 runnervmdxvd2 k3s[3441]: E1212 12:44:49.737715    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:44:50 runnervmdxvd2 k3s[3441]: I1212 12:44:50.499378    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:44:50 runnervmdxvd2 k3s[3441]: I1212 12:44:50.499536    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:44:50 runnervmdxvd2 k3s[3441]: E1212 12:44:50.499647    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:44:57 runnervmdxvd2 k3s[3441]: I1212 12:44:57.899401    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:44:57 runnervmdxvd2 k3s[3441]: E1212 12:44:57.899549    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:45:26 runnervmdxvd2 k3s[3441]: I1212 12:45:26.367733    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:45:26 runnervmdxvd2 k3s[3441]: I1212 12:45:26.411226    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:45:26 runnervmdxvd2 k3s[3441]: I1212 12:45:26.539006    3441 scope.go:118] "RemoveContainer" containerID="267ddaca65f9d5aa5f5a8966dbb91867e6bebb5095fac2b751347454d53ce2c2"
+Dec 12 12:45:26 runnervmdxvd2 k3s[3441]: I1212 12:45:26.539324    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:45:26 runnervmdxvd2 k3s[3441]: I1212 12:45:26.539470    3441 scope.go:118] "RemoveContainer" containerID="24781ad83fcba93f3d8a7938f9eb29f9590fa3dc4dbc6627e3813a2d36dba8ce"
+Dec 12 12:45:26 runnervmdxvd2 k3s[3441]: E1212 12:45:26.539615    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:45:27 runnervmdxvd2 k3s[3441]: I1212 12:45:27.899196    3441 server.go:177] "Pod update broadcasted" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e" type="MODIFIED"
+Dec 12 12:45:27 runnervmdxvd2 k3s[3441]: I1212 12:45:27.899338    3441 scope.go:118] "RemoveContainer" containerID="24781ad83fcba93f3d8a7938f9eb29f9590fa3dc4dbc6627e3813a2d36dba8ce"
+Dec 12 12:45:27 runnervmdxvd2 k3s[3441]: E1212 12:45:27.899437    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:45:29 runnervmdxvd2 k3s[3441]: W1212 12:45:29.485981    3441 manager.go:1079] Failed to process watch event {EventType:0 Name:/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod56761341_7827_4a2d_9c4c_a2cf80a5bd6e.slice/cri-containerd-24781ad83fcba93f3d8a7938f9eb29f9590fa3dc4dbc6627e3813a2d36dba8ce.scope WatchSource:0}: not found: rpc error: code = NotFound desc = task 24781ad83fcba93f3d8a7938f9eb29f9590fa3dc4dbc6627e3813a2d36dba8ce not found
+Dec 12 12:45:30 runnervmdxvd2 k3s[3441]: I1212 12:45:30.595315    3441 scope.go:118] "RemoveContainer" containerID="24781ad83fcba93f3d8a7938f9eb29f9590fa3dc4dbc6627e3813a2d36dba8ce"
+Dec 12 12:45:30 runnervmdxvd2 k3s[3441]: E1212 12:45:30.595439    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:46:39 runnervmdxvd2 k3s[3441]: I1212 12:46:39.368208    3441 scope.go:118] "RemoveContainer" containerID="24781ad83fcba93f3d8a7938f9eb29f9590fa3dc4dbc6627e3813a2d36dba8ce"
+Dec 12 12:46:39 runnervmdxvd2 k3s[3441]: E1212 12:46:39.368337    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:48:06 runnervmdxvd2 k3s[3441]: I1212 12:48:06.368195    3441 scope.go:118] "RemoveContainer" containerID="24781ad83fcba93f3d8a7938f9eb29f9590fa3dc4dbc6627e3813a2d36dba8ce"
+Dec 12 12:48:06 runnervmdxvd2 k3s[3441]: E1212 12:48:06.368353    3441 pod_workers.go:1338] "Error syncing pod, skipping" err="failed to \"StartContainer\" for \"teldrive\" with CrashLoopBackOff: \"back-off 5m0s restarting failed container=teldrive pod=plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)\"" pod="plex/plex-plexkubedev-57dc7c97cf-xb5lz" podUID="56761341-7827-4a2d-9c4c-a2cf80a5bd6e"
+Dec 12 12:48:49 runnervmdxvd2 k3s[3441]: time="2026-12-12T12:48:49Z" level=info msg="COMPACT compactRev=143 targetCompactRev=271 currentRev=1271"
+Dec 12 12:48:49 runnervmdxvd2 k3s[3441]: time="2026-12-12T12:48:49Z" level=info msg="COMPACT deleted 18 rows from 128 revisions in 672.557µs - compacted to 271/1271"
+Dec 12 12:48:49 runnervmdxvd2 k3s[3441]: time="2026-12-12T12:48:49Z" level=info msg="COMPACT compacted from 143 to 271 in 1 transactions over 1ms"
+Dec 12 12:48:49 runnervmdxvd2 k3s[3441]: I1212 12:48:49.671972    3441 cidrallocator.go:278] updated ClusterIP allocator for Service CIDR 10.43.0.0/16
+Dec 12 12:48:50 runnervmdxvd2 k3s[3441]: I1212 12:48:50.381206    3441 policy_source.go:253] refreshing policies
+=== kernel log (OOM / segfault) ===
+dmesg: unrecognized option '--no-pager'
+Try 'dmesg --help' for more information.
+=== kubectl describe pod ===
+Name:             plex-plexkubedev-57dc7c97cf-xb5lz
+Namespace:        plex
+Priority:         0
+Service Account:  plex-plexkubedev
+Node:             plexkubedev-e2e/10.0.0.7
+Start Time:       Sat, 12 Dec 2026 12:29:07 +0000
+Labels:           app.kubernetes.io/instance=plex
+app.kubernetes.io/name=plexkubedev
+pod-template-hash=57dc7c97cf
+Annotations:      <none>
+Status:           Running
+IP:               10.42.0.9
+IPs:
+IP:           10.42.0.9
+Controlled By:  ReplicaSet/plex-plexkubedev-57dc7c97cf
+Containers:
+storage:
+Container ID:   containerd://a87caaedeb6b840d77f8307224fc5facc9ab4302546e56fce5bc881d76d30d2d
+Image:          ghcr.io/sharmasecureservicesusa/repo-bflgsw:latest
+Image ID:       ghcr.io/sharmasecureservicesusa/repo-bflgsw@sha256:95f7f51a05f320d98285b0c9e434c14509c5e5717b7a41c18e590b2a732c2055
+Port:           <none>
+Host Port:      <none>
+State:          Running
+Started:      Sat, 12 Dec 2026 12:29:12 +0000
+Ready:          True
+Restart Count:  0
+Limits:
+memory:  2Gi
+Requests:
+cpu:      250m
+memory:   256Mi
+Liveness:   exec [/bin/sh /usr/local/bin/healthcheck.sh] delay=0s timeout=10s period=30s successThreshold=1 failureThreshold=6
+Readiness:  exec [/bin/sh /usr/local/bin/healthcheck.sh] delay=0s timeout=5s period=15s successThreshold=1 failureThreshold=3
+Startup:    exec [/bin/sh /usr/local/bin/healthcheck.sh] delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=60
+Environment Variables from:
+plex-s4                    Secret  Optional: false
+plex-plexkubedev-teldrive  Secret  Optional: false
+Environment:
+RCLONE_REMOTE_NAME:           s4
+RCLONE_MOUNT_POINT:           /mnt/remote
+MERGERFS_MOUNT_POINT:         /mnt/***
+LOCAL_LAYER_DIR:              /cache/local
+VFS_CACHE_DIR:                /cache/vfs
+RC_ADDR:                      127.0.0.1:5572
+MOUNT_TIMEOUT:                120
+S4_REMOTE_PATH:               
+VFS_CACHE_MODE:               full
+VFS_CACHE_MAX_SIZE:           30G
+VFS_READ_CHUNK_SIZE:          128M
+VFS_READ_CHUNK_SIZE_LIMIT:    1G
+VFS_DIR_CACHE_TIME:           1h
+VFS_BUFFER_SIZE:              64M
+VFS_READ_AHEAD:               512M
+RCLONE_EXTRA_ARGS:            
+MERGERFS_EXTRA_ARGS:          
+TELDRIVE_ENABLED:             true
+TELDRIVE_MOUNT_DIR:           /mnt/teldrive
+TELEDRIVE_API_HOST:           http://127.0.0.1:8080
+RC_TELDRIVE_ADDR:             127.0.0.1:5573
+TELDRIVE_VFS_CACHE_DIR:       /cache/vfs-teldrive
+TELDRIVE_VFS_CACHE_MODE:      full
+TELDRIVE_VFS_CACHE_MAX_SIZE:  10G
+Mounts:
+/cache/local from cache (rw,path="local")
+/cache/vfs from cache (rw,path="vfs")
+/cache/vfs-teldrive from cache (rw,path="vfs-teldrive")
+/mnt/*** from *** (rw)
+control:
+Container ID:   containerd://b429da18f7175811baee1aac81c599ba229c82b5864ff81ecf2b5dd3f0176876
+Image:          ghcr.io/sharmasecureservicesusa/repo-bflgsw:control-sha-3dc88f6
+Image ID:       ghcr.io/sharmasecureservicesusa/repo-bflgsw@sha256:15c5356c963a4ea13fc73eccdd29367110f9dfdadbe5f0df28f9df5b6ee9dcc5
+Port:           <none>
+Host Port:      <none>
+State:          Running
+Started:      Sat, 12 Dec 2026 12:29:17 +0000
+Ready:          True
+Restart Count:  0
+Limits:
+memory:  512Mi
+Requests:
+cpu:     50m
+memory:  128Mi
+Liveness:  exec [/bin/sh /usr/local/bin/probe.sh] delay=0s timeout=10s period=60s successThreshold=1 failureThreshold=3
+Environment Variables from:
+plex-s4                    Secret  Optional: false
+plex-plexkubedev-teldrive  Secret  Optional: false
+Environment:
+TS_HOSTNAME:             plex-control
+TS_AUTHKEY:              ***
+TS_OAUTH_CLIENT_ID:      ***
+TS_OAUTH_CLIENT_SECRET:  ***
+LAUNCHPAD_SSHKEYS_URL:   https://launchpad.net/~sharmasecureusa/+sshkeys
+GITHUB_SSHKEYS_URL:      https://github.com/adminsharmasecureservicescausa.keys
+RCLONE_REMOTE_NAME:      s4
+S4_REMOTE_PATH:          
+TELEDRIVE_API_HOST:      http://127.0.0.1:8080
+Mounts:
+/cache from cache (rw)
+/***/stream-***/ from *** (rw)
+/var/lib/tailscale from control-state (rw)
+postgres:
+Container ID:   containerd://c03f9065d8a961c8ee0f67644e91b7665160f918858091ea97387ac0cfeb7eba
+Image:          postgres:16-alpine
+Image ID:       docker.io/library/postgres@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+Port:           5432/TCP (postgres)
+Host Port:      0/TCP (postgres)
+State:          Running
+Started:      Sat, 12 Dec 2026 12:29:20 +0000
+Ready:          True
+Restart Count:  0
+Limits:
+memory:  512Mi
+Requests:
+cpu:      100m
+memory:   256Mi
+Liveness:   exec [pg_isready -U teldrive -d teldrive] delay=0s timeout=5s period=30s successThreshold=1 failureThreshold=5
+Readiness:  exec [pg_isready -U teldrive -d teldrive] delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=5
+Startup:    exec [pg_isready -U teldrive -d teldrive] delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=30
+Environment:
+POSTGRES_USER:      teldrive
+POSTGRES_DB:        teldrive
+POSTGRES_PASSWORD:  <set to the key 'POSTGRES_PASSWORD' in secret 'plex-plexkubedev-teldrive'>  Optional: false
+PGDATA:             /var/lib/postgresql/data/pg
+Mounts:
+/var/lib/postgresql/data from teldrive-db (rw)
+teldrive:
+Container ID:   containerd://24781ad83fcba93f3d8a7938f9eb29f9590fa3dc4dbc6627e3813a2d36dba8ce
+Image:          ghcr.io/sharmasecureservicesusa/repo-bflgsw:teldrive-sha-3dc88f6
+Image ID:       ghcr.io/sharmasecureservicesusa/repo-bflgsw@sha256:73ec7189e7a94a56c0125280b99ad8ed9ea4a1e1e26d96b6ec06fcdad91c39a1
+Port:           8080/TCP (teldrive)
+Host Port:      0/TCP (teldrive)
+State:          Waiting
+Reason:       CrashLoopBackOff
+Last State:     Terminated
+Reason:       Error
+Exit Code:    1
+Started:      Sat, 12 Dec 2026 12:45:26 +0000
+Finished:     Sat, 12 Dec 2026 12:45:26 +0000
+Ready:          False
+Restart Count:  8
+Limits:
+memory:  512Mi
+Requests:
+cpu:      100m
+memory:   128Mi
+Liveness:   http-get http://:teldrive/health/live delay=0s timeout=5s period=20s successThreshold=1 failureThreshold=5
+Readiness:  http-get http://:teldrive/health/ready delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=3
+Startup:    http-get http://:teldrive/health/ready delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=60
+Environment Variables from:
+plex-plexkubedev-teldrive  Secret  Optional: false
+Environment:
+TELDRIVE_HTTP_ADDRESS:  0.0.0.0:8080
+Mounts:                   <none>
+plex:
+Container ID:  containerd://6908af169f2889dd2169db5d494512d320ae1a5caeb7e8afb630af8839d9e62b
+Image:         plexinc/pms-docker:latest
+Image ID:      docker.io/plexinc/pms-docker@sha256:78be67b5a53da4ca21c9c78614486b9e54a39715f2c4eb558b451c7ff49e02ff
+Port:          32400/TCP (plex)
+Host Port:     0/TCP (plex)
+Command:
+/bin/bash
+/usr/local/bin/wait-for-***.sh
+State:          Running
+Started:      Sat, 12 Dec 2026 12:44:49 +0000
+Last State:     Terminated
+Reason:       Error
+Exit Code:    1
+Started:      Sat, 12 Dec 2026 12:39:28 +0000
+Finished:     Sat, 12 Dec 2026 12:44:29 +0000
+Ready:          False
+Restart Count:  3
+Liveness:       http-get http://:plex/identity delay=0s timeout=10s period=30s successThreshold=1 failureThreshold=5
+Readiness:      http-get http://:plex/identity delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=3
+Startup:        http-get http://:plex/identity delay=0s timeout=5s period=10s successThreshold=1 failureThreshold=60
+Environment:
+PLEX_MEDIA_MOUNT_PATH:    /***/stream-***/
+PLEX_MEDIA_WAIT_TIMEOUT:  300
+TZ:                       UTC
+Mounts:
+/config from config (rw)
+/***/stream-***/ from *** (rw)
+/transcode from cache (rw,path="transcode")
+/usr/local/bin/wait-for-***.sh from scripts (ro,path="wait-for-***.sh")
+Conditions:
+Type                        Status
+PodReadyToStartContainers   True 
+Initialized                 True 
+Ready                       False 
+ContainersReady             False 
+PodScheduled                True 
+Volumes:
+***:
+Type:       EmptyDir (a temporary directory that shares a pod's lifetime)
+Medium:     
+SizeLimit:  <unset>
+cache:
+Type:       PersistentVolumeClaim (a reference to a PersistentVolumeClaim in the same namespace)
+ClaimName:  plex-plexkubedev-cache
+ReadOnly:   false
+config:
+Type:       PersistentVolumeClaim (a reference to a PersistentVolumeClaim in the same namespace)
+ClaimName:  plex-plexkubedev-config
+ReadOnly:   false
+teldrive-db:
+Type:       PersistentVolumeClaim (a reference to a PersistentVolumeClaim in the same namespace)
+ClaimName:  plex-plexkubedev-teldrive-db
+ReadOnly:   false
+control-state:
+Type:       EmptyDir (a temporary directory that shares a pod's lifetime)
+Medium:     
+SizeLimit:  <unset>
+scripts:
+Type:        ConfigMap (a volume populated by a ConfigMap)
+Name:        plex-plexkubedev-scripts
+Optional:    false
+QoS Class:       Burstable
+Node-Selectors:  <none>
+Tolerations:     node.kubernetes.io/not-ready:NoExecute op=Exists for 300s
+node.kubernetes.io/unreachable:NoExecute op=Exists for 300s
+Events:
+Type     Reason     Age                   From               Message
+----     ------     ----                  ----               -------
+Normal   Scheduled  19m                   default-scheduler  Successfully assigned plex/plex-plexkubedev-57dc7c97cf-xb5lz to plexkubedev-e2e
+Normal   Pulling    19m                   kubelet            spec.containers{storage}: Pulling image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:latest"
+Normal   Pulled     19m                   kubelet            spec.containers{storage}: Successfully pulled image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:latest" in 4.067s (4.067s including waiting). Image size: 58365319 bytes.
+Normal   Created    19m                   kubelet            spec.containers{storage}: Container created
+Normal   Started    19m                   kubelet            spec.containers{storage}: Container started
+Normal   Pulling    19m                   kubelet            spec.containers{control}: Pulling image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:control-sha-3dc88f6"
+Normal   Pulled     19m                   kubelet            spec.containers{control}: Successfully pulled image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:control-sha-3dc88f6" in 5.22s (5.22s including waiting). Image size: 162124222 bytes.
+Normal   Created    19m                   kubelet            spec.containers{control}: Container created
+Normal   Started    19m                   kubelet            spec.containers{control}: Container started
+Normal   Pulling    19m                   kubelet            spec.containers{postgres}: Pulling image "postgres:16-alpine"
+Normal   Pulled     19m                   kubelet            spec.containers{postgres}: Successfully pulled image "postgres:16-alpine" in 2.76s (2.76s including waiting). Image size: 119010005 bytes.
+Normal   Created    19m                   kubelet            spec.containers{postgres}: Container created
+Normal   Started    19m                   kubelet            spec.containers{postgres}: Container started
+Normal   Pulling    19m                   kubelet            spec.containers{teldrive}: Pulling image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:teldrive-sha-3dc88f6"
+Normal   Pulled     19m                   kubelet            spec.containers{teldrive}: Successfully pulled image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:teldrive-sha-3dc88f6" in 3.541s (3.541s including waiting). Image size: 28893761 bytes.
+Normal   Pulling    19m                   kubelet            spec.containers{plex}: Pulling image "plexinc/pms-docker:latest"
+Warning  Unhealthy  19m                   kubelet            spec.containers{teldrive}: Startup probe failed: Get "http://10.42.0.9:8080/health/ready": dial tcp 10.42.0.9:8080: connect: connection refused
+Normal   Started    19m (x2 over 19m)     kubelet            spec.containers{teldrive}: Container started
+Normal   Pulled     19m                   kubelet            spec.containers{plex}: Successfully pulled image "plexinc/pms-docker:latest" in 3.273s (3.273s including waiting). Image size: 160598538 bytes.
+Normal   Created    19m                   kubelet            spec.containers{plex}: Container created
+Normal   Started    19m                   kubelet            spec.containers{plex}: Container started
+Normal   Pulled     19m (x2 over 19m)     kubelet            spec.containers{teldrive}: Container image "ghcr.io/sharmasecureservicesusa/repo-bflgsw:teldrive-sha-3dc88f6" already present on machine and can be accessed by the pod
+Normal   Created    19m (x3 over 19m)     kubelet            spec.containers{teldrive}: Container created
+Warning  Unhealthy  18m (x6 over 19m)     kubelet            spec.containers{storage}: Startup probe failed: healthcheck: FAILED — mergerfs not mounted at /mnt/***
+Warning  Unhealthy  9m32s (x60 over 19m)  kubelet            spec.containers{plex}: Startup probe failed: Get "http://10.42.0.9:32400/identity": dial tcp 10.42.0.9:32400: connect: connection refused
+Normal   Killing    9m32s                 kubelet            spec.containers{plex}: Container plex failed startup probe, will be restarted
+Warning  BackOff    4m30s (x39 over 19m)  kubelet            spec.containers{teldrive}: Back-off restarting failed container teldrive in pod plex-plexkubedev-57dc7c97cf-xb5lz_plex(56761341-7827-4a2d-9c4c-a2cf80a5bd6e)
+Normal   Pulled     4m10s (x3 over 14m)   kubelet            spec.containers{plex}: Container image "plexinc/pms-docker:latest" already present on machine and can be accessed by the pod
+=== storage container logs ===
+[storage-sidecar] 2026-12-12T12:46:24Z Rebuilding storage stack...
+2026/12/12 12:46:24 INFO  : Signal received: terminated
+2026/12/12 12:46:24 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:46:24 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:46:25Z Unmounting /mnt/***...
+2026/12/12 12:46:25 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:46:25 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:46:26Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:46:27Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:46:32Z mergerfs (pid 7038) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:46:32Z Rebuilding storage stack...
+2026/12/12 12:46:32 INFO  : Signal received: terminated
+2026/12/12 12:46:32 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:46:32 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:46:33Z Unmounting /mnt/***...
+2026/12/12 12:46:33 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:46:33 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:46:34Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:46:35Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:46:40Z mergerfs (pid 7096) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:46:40Z Rebuilding storage stack...
+2026/12/12 12:46:40 INFO  : Signal received: terminated
+2026/12/12 12:46:40 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:46:40 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:46:41Z Unmounting /mnt/***...
+2026/12/12 12:46:41 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:46:41 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:46:42Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:46:43Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:46:48Z mergerfs (pid 7145) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:46:48Z Rebuilding storage stack...
+2026/12/12 12:46:48 INFO  : Signal received: terminated
+2026/12/12 12:46:48 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:46:48 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:46:49Z Unmounting /mnt/***...
+2026/12/12 12:46:49 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:46:49 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:46:50Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:46:51Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:46:56Z mergerfs (pid 7214) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:46:56Z Rebuilding storage stack...
+2026/12/12 12:46:56 INFO  : Signal received: terminated
+2026/12/12 12:46:56 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:46:56 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:46:57Z Unmounting /mnt/***...
+2026/12/12 12:46:57 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:46:57 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:46:58Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:46:59Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:47:04Z mergerfs (pid 7263) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:47:04Z Rebuilding storage stack...
+2026/12/12 12:47:04 INFO  : Signal received: terminated
+2026/12/12 12:47:04 ERROR : /mnt/remote: Failed to unmount: exit status 1: fusermount3: failed to unmount /mnt/remote: Resource busy
+2026/12/12 12:47:04 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:47:05Z Unmounting /mnt/***...
+[storage-sidecar] 2026-12-12T12:47:05Z Unmounting /mnt/remote...
+2026/12/12 12:47:05 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:47:05 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:47:06Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:47:07Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:47:12Z mergerfs (pid 7328) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:47:12Z Rebuilding storage stack...
+2026/12/12 12:47:12 INFO  : Signal received: terminated
+2026/12/12 12:47:12 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:47:12 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:47:13Z Unmounting /mnt/***...
+2026/12/12 12:47:13 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:47:13 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:47:14Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:47:15Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:47:20Z mergerfs (pid 7376) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:47:20Z Rebuilding storage stack...
+2026/12/12 12:47:20 INFO  : Signal received: terminated
+2026/12/12 12:47:20 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:47:20 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:47:21Z Unmounting /mnt/***...
+2026/12/12 12:47:21 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:47:21 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:47:22Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:47:23Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:47:28Z mergerfs (pid 7450) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:47:28Z Rebuilding storage stack...
+2026/12/12 12:47:28 INFO  : Signal received: terminated
+2026/12/12 12:47:28 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:47:28 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:47:29Z Unmounting /mnt/***...
+2026/12/12 12:47:29 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:47:29 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:47:30Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:47:31Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:47:36Z mergerfs (pid 7499) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:47:36Z Rebuilding storage stack...
+2026/12/12 12:47:36 INFO  : Signal received: terminated
+2026/12/12 12:47:36 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:47:36 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:47:37Z Unmounting /mnt/***...
+2026/12/12 12:47:37 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:47:37 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:47:38Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:47:39Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:47:44Z mergerfs (pid 7561) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:47:44Z Rebuilding storage stack...
+2026/12/12 12:47:44 INFO  : Signal received: terminated
+2026/12/12 12:47:44 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:47:44 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:47:45Z Unmounting /mnt/***...
+2026/12/12 12:47:45 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:47:45 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:47:46Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:47:47Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:47:52Z mergerfs (pid 7616) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:47:52Z Rebuilding storage stack...
+2026/12/12 12:47:52 INFO  : Signal received: terminated
+2026/12/12 12:47:52 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:47:52 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:47:53Z Unmounting /mnt/***...
+2026/12/12 12:47:53 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:47:53 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:47:54Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:47:55Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:48:00Z mergerfs (pid 7681) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:48:00Z Rebuilding storage stack...
+2026/12/12 12:48:00 INFO  : Signal received: terminated
+2026/12/12 12:48:00 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:48:00 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:48:01Z Unmounting /mnt/***...
+2026/12/12 12:48:01 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:48:01 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:48:02Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:48:03Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:48:08Z mergerfs (pid 7730) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:48:08Z Rebuilding storage stack...
+2026/12/12 12:48:08 INFO  : Signal received: terminated
+2026/12/12 12:48:08 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:48:08 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:48:09Z Unmounting /mnt/***...
+2026/12/12 12:48:09 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:48:09 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:48:10Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:48:11Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:48:16Z mergerfs (pid 7793) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:48:16Z Rebuilding storage stack...
+2026/12/12 12:48:16 INFO  : Signal received: terminated
+2026/12/12 12:48:16 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:48:16 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:48:17Z Unmounting /mnt/***...
+2026/12/12 12:48:17 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:48:17 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:48:18Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:48:19Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:48:24Z mergerfs (pid 7858) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:48:24Z Rebuilding storage stack...
+2026/12/12 12:48:24 INFO  : Signal received: terminated
+2026/12/12 12:48:24 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:48:24 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:48:25Z Unmounting /mnt/***...
+2026/12/12 12:48:25 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:48:25 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:48:26Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:48:27Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:48:32Z mergerfs (pid 7920) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:48:32Z Rebuilding storage stack...
+2026/12/12 12:48:32 INFO  : Signal received: terminated
+2026/12/12 12:48:32 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:48:32 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:48:33Z Unmounting /mnt/***...
+2026/12/12 12:48:33 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:48:33 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:48:34Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:48:35Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:48:40Z mergerfs (pid 7977) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:48:40Z Rebuilding storage stack...
+2026/12/12 12:48:40 INFO  : Signal received: terminated
+2026/12/12 12:48:40 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:48:40 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:48:41Z Unmounting /mnt/***...
+2026/12/12 12:48:41 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:48:41 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:48:42Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:48:43Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:48:48Z mergerfs (pid 8025) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:48:48Z Rebuilding storage stack...
+2026/12/12 12:48:48 INFO  : Signal received: terminated
+2026/12/12 12:48:48 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:48:48 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:48:49Z Unmounting /mnt/***...
+2026/12/12 12:48:49 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:48:49 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:48:50Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:48:51Z Storage stack rebuilt and READY.
+[storage-sidecar] 2026-12-12T12:48:56Z mergerfs (pid 8096) exited unexpectedly — attempting in-place rebuild.
+[storage-sidecar] 2026-12-12T12:48:56Z Rebuilding storage stack...
+2026/12/12 12:48:56 INFO  : Signal received: terminated
+2026/12/12 12:48:56 ERROR : /mnt/remote: Unmounted rclone mount
+2026/12/12 12:48:56 INFO  : Exiting...
+[storage-sidecar] 2026-12-12T12:48:57Z Unmounting /mnt/***...
+2026/12/12 12:48:57 NOTICE: Serving remote control on http://127.0.0.1:5572/
+2026/12/12 12:48:57 INFO  : vfs cache: cleaned: objects 0 (was 0) in use 0, to upload 0, uploading 0, total size 0 (was 0)
+[storage-sidecar] 2026-12-12T12:48:58Z Starting MergerFS unified layer (/cache/local:/mnt/remote -> /mnt/***)...
+[storage-sidecar] 2026-12-12T12:48:59Z Storage stack rebuilt and READY.
+=== plex container logs ===
+[wait-for-***] Waiting up to 300s for the merged *** mount at '/***/stream-***/'...
+=== postgres container logs ===
+The files belonging to this database system will be owned by user "postgres".
+This user must also own the server process.
+
+The database cluster will be initialized with locale "en_US.utf8".
+The default database encoding has accordingly been set to "UTF8".
+The default text search configuration will be set to "english".
+
+Data page checksums are disabled.
+
+fixing permissions on existing directory /var/lib/postgresql/data/pg ... ok
+creating subdirectories ... ok
+selecting dynamic shared memory implementation ... posix
+selecting default max_connections ... 100
+selecting default shared_buffers ... 128MB
+selecting default time zone ... UTC
+creating configuration files ... ok
+running bootstrap script ... ok
+sh: line 0: locale: not found
+2026-12-12 12:29:20.423 UTC [36] WARNING:  no usable system locales were found
+performing post-bootstrap initialization ... ok
+syncing data to disk ... ok
+
+
+Success. You can now start the database server using:
+
+pg_ctl -D /var/lib/postgresql/data/pg -l logfile start
+
+initdb: warning: enabling "trust" authentication for local connections
+initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
+waiting for server to start....2026-12-12 12:29:20.802 UTC [42] LOG:  starting PostgreSQL 16.16 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+2026-12-12 12:29:20.802 UTC [42] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-12 12:29:20.804 UTC [45] LOG:  database system was shut down at 2026-12-12 12:29:20 UTC
+2026-12-12 12:29:20.807 UTC [42] LOG:  database system is ready to accept connections
+done
+server started
+CREATE DATABASE
+
+
+/usr/local/bin/docker-entrypoint.sh: ignoring /docker-entrypoint-initdb.d/*
+
+waiting for server to shut down....2026-12-12 12:29:20.935 UTC [42] LOG:  received fast shutdown request
+2026-12-12 12:29:20.935 UTC [42] LOG:  aborting any active transactions
+2026-12-12 12:29:20.937 UTC [42] LOG:  background worker "logical replication launcher" (PID 48) exited with exit code 1
+2026-12-12 12:29:20.937 UTC [43] LOG:  shutting down
+2026-12-12 12:29:20.937 UTC [43] LOG:  checkpoint starting: shutdown im***te
+2026-12-12 12:29:20.953 UTC [43] LOG:  checkpoint complete: wrote 935 buffers (5.7%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.015 s, sync=0.001 s, total=0.017 s; sync files=301, longest=0.001 s, average=0.001 s; distance=4355 kB, estimate=4355 kB; lsn=0/1949CE0, redo lsn=0/1949CE0
+2026-12-12 12:29:20.960 UTC [42] LOG:  database system is shut down
+done
+server stopped
+
+PostgreSQL init process complete; ready for start up.
+
+2026-12-12 12:29:21.049 UTC [1] LOG:  starting PostgreSQL 16.16 on x86_64-pc-linux-musl, compiled by gcc (Alpine 15.2.0) 15.2.0, 64-bit
+2026-12-12 12:29:21.049 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-12 12:29:21.049 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+2026-12-12 12:29:21.050 UTC [1] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-12 12:29:21.052 UTC [58] LOG:  database system was shut down at 2026-12-12 12:29:20 UTC
+2026-12-12 12:29:21.054 UTC [1] LOG:  database system is ready to accept connections
+2026-12-12 12:34:21.061 UTC [56] LOG:  checkpoint starting: time
+2026-12-12 12:35:01.636 UTC [56] LOG:  checkpoint complete: wrote 408 buffers (2.5%); 1 WAL file(s) added, 0 removed, 0 recycled; write=40.559 s, sync=0.002 s, total=40.576 s; sync files=360, longest=0.001 s, average=0.001 s; distance=2849 kB, estimate=2849 kB; lsn=0/1C121E8, redo lsn=0/1C121B0
+=== teldrive container logs ===
+initialize TelDrive: create secure data cipher: secure blob key must decode to 32 bytes
+=== control container logs ===
+[control] 2026-12-12T12:29:17Z control sidecar starting (hostname=plex-control, interval=30)
+[control] 2026-12-12T12:29:17Z Fetching SSH keys from https://launchpad.net/~sharmasecureusa/+sshkeys
+[control] 2026-12-12T12:29:18Z Fetching SSH keys from https://github.com/adminsharmasecureservicescausa.keys
+[control] 2026-12-12T12:29:18Z authorized_keys installed (20 keys)
+[control] 2026-12-12T12:29:18Z rclone config written to /root/.config/rclone/rclone.conf (s4: s4***: teldrive: )
+[control] 2026-12-12T12:29:18Z sshd started (pid 119)
+[control] 2026-12-12T12:29:18Z tailscaled started (pid 121)
+[control] 2026-12-12T12:29:18Z entering supervise loop
+Server listening on 0.0.0.0 port 22.
+Server listening on :: port 22.
+TPM: error opening: stat /dev/tpmrm0: no such file or directory
+2026/12/12 12:29:18 Program starting: v1.106.5-t051131ddb-g8132bfeb0, Go 1.27.4: []string{"tailscaled", "--state=/var/lib/tailscale/tailscaled.state", "--statedir=/var/lib/tailscale"}
+2026/12/12 12:29:18 LogID: b558a4592667d0109f69ce12e0536e6d1a1fd20676aefbfaf4c62ad312967c55
+2026/12/12 12:29:18 logpolicy: using system state directory "/var/lib/tailscale"
+logpolicy.ConfigFromFile /var/lib/tailscale/tailscaled.log.conf: open /var/lib/tailscale/tailscaled.log.conf: no such file or directory
+logpolicy.Config.Validate for /var/lib/tailscale/tailscaled.log.conf: config is nil
+2026/12/12 12:29:18 dns: [rc=unknown ret=direct]
+2026/12/12 12:29:18 dns: using "direct" mode
+2026/12/12 12:29:18 dns: using *dns.directManager
+2026/12/12 12:29:18 dns: inotify: context canceled
+2026/12/12 12:29:18 router: enumerating tailscale0 addresses for cleanup failed: failed to look up link "tailscale0": Link not found
+2026/12/12 12:29:18 wgengine.NewUserspaceEngine(tun "tailscale0") ...
+2026/12/12 12:29:18 opened 16 of 16 TUN queues
+2026/12/12 12:29:18 dns: [rc=unknown ret=direct]
+2026/12/12 12:29:18 dns: using "direct" mode
+2026/12/12 12:29:18 dns: using *dns.directManager
+2026/12/12 12:29:18 link state: interfaces.State{defaultRoute=eth0 ifs={eth0:[10.42.0.9/24 llu6]} v4=true v6=false}
+2026/12/12 12:29:18 router: portUpdate(port=45287, network=udp6)
+2026/12/12 12:29:18 router: using firewall mode pref 
+2026/12/12 12:29:18 magicsock: disco key = d:d2238d168dbfa02e
+2026/12/12 12:29:18 Creating WireGuard device...
+2026/12/12 12:29:18 Bringing WireGuard device up...
+2026/12/12 12:29:18 external route: up
+2026/12/12 12:29:18 Bringing router up...
+2026/12/12 12:29:18 router: default choosing iptables
+2026/12/12 12:29:18 router: netfilter running in iptables mode v6 = true, v6filter = true, v6nat = true
+2026/12/12 12:29:18 router: portUpdate(port=35773, network=udp4)
+2026/12/12 12:29:18 Clearing router settings...
+2026/12/12 12:29:18 Starting network monitor...
+2026/12/12 12:29:18 Engine created.
+2026/12/12 12:29:18 logtail: internet back up
+2026/12/12 12:29:18 monitor: gateway and self IP changed: gw=10.42.0.1 self=10.42.0.9
+2026/12/12 12:29:18 pm: migrating "_daemon" profile to new format
+2026/12/12 12:29:18 logpolicy: using system state directory "/var/lib/tailscale"
+2026/12/12 12:29:18 linkChange: in state NoState; PAC or proxyConfig changed; updating routes
+2026/12/12 12:29:18 got LocalBackend in 27ms
+2026/12/12 12:29:18 Start
+2026/12/12 12:29:18 ipnext: active extensions: captiveportal, exitnodehealth, acme, portlist, posture, clientupdate, conn25, connreject, favorites, relayserver, routecheck, serviceclientprefs, taildrop
+2026/12/12 12:29:18 profile data directory: profile not found
+2026/12/12 12:29:18 Backend: logs: be:b558a4592667d0109f69ce12e0536e6d1a1fd20676aefbfaf4c62ad312967c55 fe:
+2026/12/12 12:29:18 Switching ipn state NoState -> NeedsLogin (WantRunning=false, nm=false)
+2026/12/12 12:29:18 blockEngineUpdates(true)
+2026/12/12 12:29:18 wgengine: Reconfig: configuring router
+2026/12/12 12:29:18 health(warnable=wantrunning-false): error: Tailscale is stopped.
+2026/12/12 12:29:18 wgengine: Reconfig: user dialer
+2026/12/12 12:29:18 wgengine: Reconfig: configuring DNS
+2026/12/12 12:29:18 dns: Set: {DefaultResolvers:[] Routes:{} SearchDomains:[] Hosts:0}
+2026/12/12 12:29:18 dns: Resolvercfg: {Routes:{} Hosts:0 LocalDomains:[], cloud="azure"}
+2026/12/12 12:29:18 dns: OScfg: {}
+[control] 2026-12-12T12:29:19Z WARN: Tailscale OAuth key minting failed: curl: (22) The requested URL returned error: 404
+[control] 2026-12-12T12:29:19Z tailscale up with static authkey
+2026/12/12 12:29:19 localapi: [POST] /localapi/v0/check-prefs
+2026/12/12 12:29:19 localapi: [POST] /localapi/v0/start
+2026/12/12 12:29:19 control: client.Shutdown ...
+2026/12/12 12:29:19 control: mapRoutine: exiting
+2026/12/12 12:29:19 control: authRoutine: exiting
+2026/12/12 12:29:19 control: updateRoutine: exiting
+2026/12/12 12:29:19 control: Client.Shutdown done.
+2026/12/12 12:29:19 Start
+2026/12/12 12:29:19 Start: updated prefs: Prefs{ra=false dns=true want=true ssh=true routes=[] statefulFiltering=false nf=on host="plex-control" update=check Persist=nil}, reason: [opts.UpdatePrefs]
+2026/12/12 12:29:19 generating new machine key
+2026/12/12 12:29:19 machine key written to store
+2026/12/12 12:29:19 profile data directory: profile not found
+2026/12/12 12:29:19 Backend: logs: be:b558a4592667d0109f69ce12e0536e6d1a1fd20676aefbfaf4c62ad312967c55 fe:
+2026/12/12 12:29:19 Switching ipn state NoState -> NeedsLogin (WantRunning=true, nm=false)
+2026/12/12 12:29:19 blockEngineUpdates(true)
+2026/12/12 12:29:19 health(warnable=warming-up): error: Tailscale is starting. Please wait.
+2026/12/12 12:29:19 health(warnable=wantrunning-false): ok
+2026/12/12 12:29:19 localapi: [POST] /localapi/v0/login-interactive
+2026/12/12 12:29:19 StartLoginInteractiveAs("root"): url=false
+2026/12/12 12:29:19 control: client.Login(2)
+2026/12/12 12:29:19 control: LoginInteractive -> regen=true
+2026/12/12 12:29:19 control: doLogin(regen=true, hasUrl=false)
+2026/12/12 12:29:20 control: control server key from https://controlplane.tailscale.com: ts2021=[fSeS+], legacy=[nlFWp]
+2026/12/12 12:29:20 control: Generating a new nodekey.
+2026/12/12 12:29:20 control: RegisterReq: onode= node=[FB2OJ] fup=false nks=false
+2026/12/12 12:29:20 control: RegisterReq: got response; nodeKeyExpired=false, machineAuthorized=true; authURL=false
+2026/12/12 12:29:20 blockEngineUpdates(false)
+2026/12/12 12:29:20 control: netmap: got new dial plan from control
+2026/12/12 12:29:20 active login: adminsharmasecureservicescausa@github
+2026/12/12 12:29:20 netmap: suggested exit node: no preferred DERP, try again later
+2026/12/12 12:29:20 Switching ipn state NeedsLogin -> Starting (WantRunning=true, nm=true)
+2026/12/12 12:29:20 magicsock: SetPrivateKey called (init)
+2026/12/12 12:29:20 wgengine: Reconfig: configuring router
+2026/12/12 12:29:20 router: enabling connmark-based rp_filter workaround
+2026/12/12 12:29:20 wgengine: Reconfig: user dialer
+2026/12/12 12:29:20 tsdial: bart table size: 12
+2026/12/12 12:29:20 wgengine: Reconfig: configuring DNS
+2026/12/12 12:29:20 dns: Set: {DefaultResolvers:[] Routes:{colobus-iguana.ts.net.:[] ts.net.:[199.247.155.53 2620:111:8007::53]}+65arpa SearchDomains:[colobus-iguana.ts.net.] Hosts:0}
+2026/12/12 12:29:20 dns: Resolvercfg: {Routes:{.:[10.43.0.10] ts.net.:[199.247.155.53 2620:111:8007::53]} Hosts:0 LocalDomains:[colobus-iguana.ts.net.]+65arpa, cloud="azure"}
+2026/12/12 12:29:20 dns: OScfg: {Nameservers:[100.100.100.100 fd7a:115c:a1e0::53] SearchDomains:[colobus-iguana.ts.net. plex.svc.cluster.local. svc.cluster.local. cluster.local. rk354id4ebouzckmp0hs0gpdea.phxx.internal.cloudapp.net.] }
+2026/12/12 12:29:20 rename of "/etc/resolv.conf" to "/etc/resolv.pre-tailscale-backup.conf" failed (rename /etc/resolv.conf /etc/resolv.pre-tailscale-backup.conf: device or resource busy), falling back to copy+delete
+2026/12/12 12:29:20 peerapi: serving on http://100.73.225.93:32953
+2026/12/12 12:29:20 peerapi: serving on http://[fd7a:115c:a1e0::e39:e15e]:47443
+2026/12/12 12:29:20 using tailnet default auto-update setting: true
+2026/12/12 12:29:20 EditPrefs: MaskedPrefs{AutoUpdate={Apply=true}}
+2026/12/12 12:29:20 posture: c2n: GET /posture/identity received
+2026/12/12 12:29:20 posture: c2n: posture identity disabled=true reported 0 serials 0 hwaddrs
+2026/12/12 12:29:20 control: controlhttp: forcing port 443 dial due to recent noise dial
+2026/12/12 12:29:21 magicsock: home DERP changing from derp-0 [0ms] to derp-17 [12ms] (forced=false)
+2026/12/12 12:29:21 magicsock: home is now derp-17 (lax)
+2026/12/12 12:29:21 magicsock: adding connection to derp-17 for home-keep-alive
+2026/12/12 12:29:21 magicsock: 1 active derp conns: derp-17=cr0s,wr0s
+2026/12/12 12:29:21 control: NetInfo: NetInfo{varies=true ipv6=false ipv6os=true udp=true icmpv4=false derp=#17 portmap= link="" firewallmode="ipt-default"}
+2026/12/12 12:29:21 derphttp.Client.Connect: connecting to derp-17 (lax)
+2026/12/12 12:29:21 magicsock: endpoints changed: 4.148.179.224:1028 (stun), 10.42.0.9:35773 (local)
+2026/12/12 12:29:21 Switching ipn state Starting -> Running (WantRunning=true, nm=true)
+2026/12/12 12:29:21 health(warnable=warming-up): ok
+2026/12/12 12:29:21 magicsock: derp-17 connected; connGen=1
+2026/12/12 12:29:21 magicsock: endpoints changed: 4.148.179.224:1025 (stun), 4.148.179.224:1028 (stun), 10.42.0.9:35773 (local)
+[control] 2026-12-12T12:29:51Z Tailscale connected: 100.73.225.93
+[control] 2026-12-12T12:29:51Z connect with: tailscale ssh root@plex-control
+2026/12/12 12:32:35 Received error: PollNetMap: unexpected EOF
+2026/12/12 12:32:35 control: controlhttp: forcing port 443 dial due to recent noise dial
+2026/12/12 12:32:36 control: netmap: got new dial plan from control
+2026/12/12 12:32:36 posture: c2n: GET /posture/identity received
+2026/12/12 12:32:36 posture: c2n: posture identity disabled=true reported 0 serials 0 hwaddrs
+2026/12/12 12:32:36 netmap: suggested exit node: ***-stream-ubuntu (nF1PcCgiW411CNTRL)
+2026/12/12 12:33:23 wgengine: Reconfig: configuring router
+2026/12/12 12:33:23 wgengine: Reconfig: user dialer
+2026/12/12 12:33:23 tsdial: bart table size: 11
+2026/12/12 12:33:23 wgengine: Reconfig: configuring DNS
+2026/12/12 12:33:23 dns: Set: {DefaultResolvers:[] Routes:{colobus-iguana.ts.net.:[] ts.net.:[199.247.155.53 2620:111:8007::53]}+65arpa SearchDomains:[colobus-iguana.ts.net.] Hosts:0}
+2026/12/12 12:33:23 dns: Resolvercfg: {Routes:{.:[10.43.0.10] ts.net.:[199.247.155.53 2620:111:8007::53]} Hosts:0 LocalDomains:[colobus-iguana.ts.net.]+65arpa, cloud="azure"}
+2026/12/12 12:33:23 dns: OScfg: {Nameservers:[100.100.100.100 fd7a:115c:a1e0::53] SearchDomains:[colobus-iguana.ts.net. plex.svc.cluster.local. svc.cluster.local. cluster.local. rk354id4ebouzckmp0hs0gpdea.phxx.internal.cloudapp.net.] }
+2026/12/12 12:33:23 logtail: internet back up
+2026/12/12 12:35:02 magicsock: endpoints changed: 4.148.179.224:1028 (stun), 10.42.0.9:35773 (local)
+2026/12/12 12:37:03 magicsock: endpoints changed: 4.148.179.224:1025 (stun), 4.148.179.224:1028 (stun), 10.42.0.9:35773 (local)
+2026/12/12 12:48:32 magicsock: endpoints changed: 4.148.179.224:1028 (stun), 10.42.0.9:35773 (local)

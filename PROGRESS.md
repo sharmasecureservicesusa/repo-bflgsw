@@ -252,3 +252,18 @@ helm template charts/plexkubedev -f charts/plexkubedev/ci/values-gpu-loadbalance
 helm template charts/plexkubedev -f charts/plexkubedev/ci/values-nodeport-ssd.yaml
 ```
 (CI additionally runs shellcheck, helm unittest, kubeconform, CST, docker smoke.)
+
+
+## Session 11 status (2026-12-12, pause)
+- HEAD 3dc88f6 pushed; publish run 48973137666 SUCCESS — chart oci://ghcr.io/sharmasecureservicesusa/repo-bflgsw/plexkubedev:0.1.0-sha-3dc88f6 + 3 images (plex verified, teldrive from source, control sidecar).
+- E2E k3s DISPATCHED: run 48974106268 (chart_source=ghcr, chart_version=0.1.0-sha-3dc88f6, image_tag=latest). In progress at pause.
+- Pending after e2e green: verify-plex-tailscale.yml, then cd-deploy.yml -f confirm=deploy.
+- See HANDOFF.md (untracked) for full resume state.
+
+## Resume status (2026-12-12, stopped at user request)
+- E2E run 48974106268 completed with failure; new fixes below have not been deployed.
+- Corrected the earlier diagnosis: Teldrive's DATA key was double-base64-encoded, not its signing key. Removed b64enc after randBytes 32; signing-key generation unchanged. Existing keys are preserved, not automatically rotated.
+- Added MergerFS -f so the supervisor tracks the foreground process instead of mistaking normal daemonization for a crash. No speculative version, use_ino, or memory changes.
+- Regression tests added for generated/configured data keys and foreground MergerFS.
+- Validation passed: 28 Helm tests / 9 suites, Helm lint with both sidecars, 56 entrypoint assertions, 6 healthcheck assertions, shell syntax, git diff --check, strict rendered-key decode to 32 bytes.
+- Changes remain uncommitted and unpublished. No new remote E2E, streaming verification, or CD deployment started. Full corrected diagnosis and next steps are in HANDOFF.md.

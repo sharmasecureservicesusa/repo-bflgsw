@@ -1,0 +1,1 @@
+initialize TelDrive: create secure data cipher: secure blob key must decode to 32 bytes
