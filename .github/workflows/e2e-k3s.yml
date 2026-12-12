@@ -427,7 +427,9 @@ jobs:
               "find /mnt/media -maxdepth 3 -type f 2>/dev/null | head -20" || true
             exit 1
           fi
-          MEDIA_URI="$(jq -nr --arg p "${RELPATH}" '$p|@uri')"
+          # Encode path segments individually: a whole-string @uri turns the
+          # directory separator into %2F and the HTTP server returns 404.
+          MEDIA_URI="$(python3 -c 'import sys, urllib.parse; print("/".join(urllib.parse.quote(s) for s in sys.argv[1].split("/")))' "${RELPATH}")"
           echo "Streaming media file: ${RELPATH}"
           cat > /tmp/r_stream.sh <<'EOF'
           set -eu
