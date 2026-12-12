@@ -7,7 +7,9 @@ name: CI Stage 3 - Publish to GHCR
 on:
   workflow_run:
     workflows:
-      - CI Stage 1 - Lint and Unit Test
+      # Trigger on Stage 2 completion only; the gate step below waits until
+      # Stage 1 is also visible and successful for the same commit. A second
+      # trigger on Stage 1 would start a racing publish that double-pushes.
       - CI Stage 2 - Build and Structure Test
     types: [completed]
 
@@ -34,18 +36,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ok=1
-          for wf in "CI Stage 1 - Lint and Unit Test" "CI Stage 2 - Build and Structure Test"; do
-            concl="$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$HEAD_SHA" \
-              --workflow "$wf" --status completed --json conclusion \
-              --jq '.[0].conclusion // "missing"')"
-            echo "Stage '${wf}' on ${HEAD_SHA}: ${concl}"
-            if [ "$concl" != "success" ]; then
-              echo "::error::Gate failed - '${wf}' conclusion is '${concl}' for ${HEAD_SHA}"
-              ok=0
+          # The workflow-runs endpoint can lag minutes behind actual completion
+          # for head_sha-filtered queries, so poll until both stages are visible
+          # instead of failing fast on a transient "missing" result.
+          deadline=$(( $(date +%s) + 900 ))
+          while :; do
+            ok=1
+            for wf in "CI Stage 1 - Lint and Unit Test" "CI Stage 2 - Build and Structure Test"; do
+              concl="$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$HEAD_SHA" \
+                --workflow "$wf" --json conclusion \
+                --jq '.[0].conclusion // "missing"' 2>/dev/null || echo missing)"
+              echo "Stage '${wf}' on ${HEAD_SHA}: ${concl}"
+              if [ "$concl" = missing ]; then
+                ok=0
+              elif [ "$concl" != success ]; then
+                echo "::error::Gate failed - '${wf}' conclusion is '${concl}' for ${HEAD_SHA}"
+                exit 1
+              fi
+            done
+            [ "$ok" -eq 1 ] && break
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::Gate timeout - stages not both 'success' for ${HEAD_SHA} within 15m"
+              exit 1
             fi
+            sleep 30
           done
-          [ "$ok" -eq 1 ]
 
       - name: Checkout verified commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
