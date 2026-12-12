@@ -133,6 +133,14 @@ jobs:
             --disable traefik \
             --node-name plexkubedev-e2e
           sudo systemctl restart k3s
+          # k3s's embedded containerd runs in its own cloned mount namespace:
+          # sharing the host root is not enough, containers get a peer group
+          # (shared:621) disjoint from the host (master:1). Share the ROOT IN
+          # THE RUNTIME'S NAMESPACE too, before any pod is created.
+          K3S_PID="$(pgrep -x k3s | head -1)"
+          echo "k3s server pid: ${K3S_PID}"
+          sudo nsenter -t "${K3S_PID}" -m -- mount --make-rshared /
+          sudo nsenter -t "${K3S_PID}" -m -- findmnt -o TARGET,PROPAGATION / || true
           echo "KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >> "$GITHUB_ENV"
 
       - name: Wait for k3s cluster readiness
