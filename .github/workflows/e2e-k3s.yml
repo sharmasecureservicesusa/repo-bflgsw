@@ -408,14 +408,30 @@ jobs:
             -o jsonpath='{.items[0].metadata.name}')"
           # Serve the merged view where it actually exists; record the PID so
           # cleanup does not touch the rclone VFS mount process.
+          # 8080 in this pod is owned by the teldrive web app, so use a free
+          # port for the throwaway file server.
           kubectl exec "${POD}" -n "${NS}" -c storage -- sh -c '
-            nohup rclone serve http --addr 127.0.0.1:8080 /mnt/media >/tmp/e2e-rclone-serve.log 2>&1 &
+            nohup rclone serve http --addr 127.0.0.1:18080 /mnt/media >/tmp/e2e-rclone-serve.log 2>&1 &
             echo $! > /tmp/e2e-rclone-serve.pid
             sleep 1
           '
-          kubectl port-forward "pod/${POD}" --address "${TS_IP:?}" 8080:8080 \
+          kubectl port-forward "pod/${POD}" --address "${TS_IP:?}" 18080:18080 \
             -n "${NS}" >/tmp/pf-media.log 2>&1 &
           disown $!
+          for i in $(seq 1 20); do
+            if curl -fsS -m 5 "http://${TS_IP}:18080/" -o /tmp/media-root.html; then
+              echo "rclone HTTP media server is up on the tailnet port."
+              break
+            fi
+            sleep 2
+          done
+          if [ ! -f /tmp/media-root.html ]; then
+            echo "::error::rclone HTTP media server did not start"
+            kubectl exec "${POD}" -n "${NS}" -c storage -- \
+              sh -c "cat /tmp/e2e-rclone-serve.log" || true
+            cat /tmp/pf-media.log || true
+            exit 1
+          fi
           # Choose the first real media file; the storage image uses busybox
           # find (no -printf / unreliable -size on the VFS), so strip the
           # served root from the full path instead.
@@ -449,7 +465,7 @@ jobs:
           curl -fsS -m 15 -o /dev/null \
             -w 'PLEX_WEB http=%{http_code} ttfb_s=%{time_starttransfer}\n' "${PLEX}/web"
           echo "--- media streaming over Tailscale (port-forwarded rclone HTTP server):"
-          URL="http://${TARGET}:8080/${MEDIA_URI}"
+          URL="http://${TARGET}:18080/${MEDIA_URI}"
           curl -fsS -m 300 -r 0-33554431 -o /tmp/media-stream.bin \
             -w 'STREAM http=%{http_code} bytes=%{size_download} speed_Bps=%{speed_download} ttfb_s=%{time_starttransfer}\n' "${URL}"
           echo "Header bytes: $(head -c 16 /tmp/media-stream.bin | od -An -tx1 | tr -d '\n')"
