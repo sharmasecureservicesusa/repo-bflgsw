@@ -12,6 +12,15 @@
 # Stage 1: upstream, statically-linked rclone binary (pinned for reproducible builds)
 FROM rclone/rclone:1.68.2 AS rclone-bin
 
+# Stage 1b: tgdrive/rclone fork — required for the native `teldrive` backend
+# (not present in stock rclone). Pinned release + sha256 verification.
+FROM alpine:3.21 AS rclone-teldrive-bin
+RUN apk --no-cache add unzip \
+    && wget -qO /tmp/rclone-teldrive.zip https://github.com/tgdrive/rclone/releases/download/v1.76.1/rclone-v1.76.1-linux-amd64.zip \
+    && echo "37aae7e377518a2a68e2ccdd67a5d59342b06724e37abb5b4556097a403f28f6  /tmp/rclone-teldrive.zip" | sha256sum -c - \
+    && unzip -j /tmp/rclone-teldrive.zip "*/rclone" -d /out \
+    && rm -f /tmp/rclone-teldrive.zip
+
 # Stage 2: hardened runtime
 FROM alpine:3.21 AS final
 
@@ -38,6 +47,9 @@ RUN wget -qO /tmp/mergerfs.tgz https://github.com/trapexit/mergerfs/releases/dow
 
 # rclone binary from the pinned upstream image
 COPY --from=rclone-bin /usr/local/bin/rclone /usr/local/bin/rclone
+
+# rclone fork with the teldrive backend (used only when TELDRIVE_ENABLED=true)
+COPY --from=rclone-teldrive-bin /out/rclone /usr/local/bin/rclone-teldrive
 
 # Orchestration + healthcheck scripts
 COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh

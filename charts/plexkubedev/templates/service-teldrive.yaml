@@ -1,0 +1,22 @@
+{{/*
+Optional Service exposing the teldrive web UI (phone login + API key
+creation). Gated by teldrive.enabled and teldrive.service.enabled (off by
+default).
+*/}}
+{{- if and .Values.teldrive.enabled .Values.teldrive.service.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "plexkubedev.fullname" . }}-teldrive
+  labels:
+    {{- include "plexkubedev.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.teldrive.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.teldrive.service.port }}
+      targetPort: teldrive
+      protocol: TCP
+  selector:
+    {{- include "plexkubedev.selectorLabels" . | nindent 4 }}
+{{- end }}

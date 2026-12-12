@@ -54,7 +54,22 @@ RCLONE_EXTRA_ARGS="${RCLONE_EXTRA_ARGS:-}"
 MOUNT_TIMEOUT="${MOUNT_TIMEOUT:-120}"
 READY_FILE="${READY_FILE:-/tmp/storage-ready}"
 
+# --- Teldrive (Telegram cloud drive) mount — optional -----------------------
+# When TELDRIVE_ENABLED=true a second rclone (the tgdrive fork, which has the
+# native `teldrive` backend) mounts the teldrive files and the MergerFS
+# branches grow to local:s4:teldrive so both mounts feed the Plex media layer.
+TELDRIVE_ENABLED="${TELDRIVE_ENABLED:-false}"
+TELDRIVE_MOUNT_DIR="${TELDRIVE_MOUNT_DIR:-/mnt/teldrive}"
+TELEDRIVE_API_HOST="${TELEDRIVE_API_HOST:-http://127.0.0.1:8080}"
+TELEDRIVE_API_KEY="${TELEDRIVE_API_KEY:-}"
+RC_TELDRIVE_ADDR="${RC_TELDRIVE_ADDR:-127.0.0.1:5573}"
+TELDRIVE_VFS_CACHE_DIR="${TELDRIVE_VFS_CACHE_DIR:-/cache/vfs-teldrive}"
+TELDRIVE_VFS_CACHE_MODE="${TELDRIVE_VFS_CACHE_MODE:-full}"
+TELDRIVE_VFS_CACHE_MAX_SIZE="${TELDRIVE_VFS_CACHE_MAX_SIZE:-10G}"
+RCLONE_TELDRIVE_BIN="${RCLONE_TELDRIVE_BIN:-/usr/local/bin/rclone-teldrive}"
+
 RCLONE_PID=""
+TELDRIVE_PID=""
 MERGERFS_PID=""
 SHUTDOWN=0
 
@@ -116,8 +131,12 @@ build_rclone_args() {
 }
 
 build_mergerfs_args() {
+    _branches="${LOCAL_LAYER_DIR}:${RCLONE_MOUNT_POINT}"
+    if [ "$TELDRIVE_ENABLED" = "true" ]; then
+        _branches="${_branches}:${TELDRIVE_MOUNT_DIR}"
+    fi
     printf '%s\n' \
-        "${LOCAL_LAYER_DIR}:${RCLONE_MOUNT_POINT}" \
+        "$_branches" \
         "$MERGERFS_MOUNT_POINT" \
         "-o" \
         "allow_other,use_ino,fsname=mergerfs-plex,category.create=mfs,minfreespace=10G,moveonenospc=true,dropcacheonclose=true"
@@ -126,6 +145,37 @@ build_mergerfs_args() {
         printf '%s\n' $MERGERFS_EXTRA_ARGS
     fi
     return 0
+}
+
+build_teldrive_args() {
+    printf '%s\n' \
+        "mount" \
+        "teldrive:" \
+        "$TELDRIVE_MOUNT_DIR" \
+        "--config=/dev/null" \
+        "--rc" "--rc-addr=$RC_TELDRIVE_ADDR" "--rc-no-auth" \
+        "--vfs-cache-mode=$TELDRIVE_VFS_CACHE_MODE" \
+        "--cache-dir=$TELDRIVE_VFS_CACHE_DIR" \
+        "--vfs-cache-max-size=$TELDRIVE_VFS_CACHE_MAX_SIZE" \
+        "--allow-other" \
+        "--log-level=INFO"
+    return 0
+}
+
+configure_teldrive_env() {
+    export RCLONE_CONFIG_TELDRIVE_TYPE=teldrive
+    export RCLONE_CONFIG_TELDRIVE_API_HOST="$TELEDRIVE_API_HOST"
+    if [ -n "$TELEDRIVE_API_KEY" ]; then
+        export RCLONE_CONFIG_TELDRIVE_API_KEY="$TELEDRIVE_API_KEY"
+    fi
+}
+
+teldrive_alive() {
+    if [ "$TELDRIVE_ENABLED" = "true" ] && [ -n "$TELDRIVE_PID" ]; then
+        kill -0 "$TELDRIVE_PID" 2>/dev/null
+    else
+        return 0
+    fi
 }
 
 # --- Mount helpers ------------------------------------------------------------
@@ -151,6 +201,9 @@ cleanup() {
     log "Shutting down storage stack..."
     [ -n "$MERGERFS_PID" ] && kill -TERM "$MERGERFS_PID" 2>/dev/null
     [ -n "$RCLONE_PID" ] && kill -TERM "$RCLONE_PID" 2>/dev/null
+    if [ "$TELDRIVE_ENABLED" = "true" ] && [ -n "$TELDRIVE_PID" ]; then
+        kill -TERM "$TELDRIVE_PID" 2>/dev/null
+    fi
     wait 2>/dev/null || true
     rm -f "$READY_FILE"
     log "Storage stack stopped."
@@ -180,6 +233,23 @@ main() {
     fi
     log "rclone mount is ready."
 
+    if [ "$TELDRIVE_ENABLED" = "true" ]; then
+        [ -n "$TELEDRIVE_API_HOST" ] || die "TELEDRIVE_API_HOST is required when TELDRIVE_ENABLED=true"
+        configure_teldrive_env
+        mkdir -p "$TELDRIVE_MOUNT_DIR" "$TELDRIVE_VFS_CACHE_DIR"
+        log "Starting teldrive rclone mount (${TELEDRIVE_API_HOST}) at ${TELDRIVE_MOUNT_DIR}..."
+        # shellcheck disable=SC2046
+        "$RCLONE_TELDRIVE_BIN" $(build_teldrive_args) &
+        TELDRIVE_PID=$!
+        if ! wait_for_mount "$TELDRIVE_MOUNT_DIR"; then
+            log "teldrive mount did not appear at ${TELDRIVE_MOUNT_DIR} within ${MOUNT_TIMEOUT}s — exiting."
+            kill -TERM "$RCLONE_PID" "$TELDRIVE_PID" 2>/dev/null
+            wait 2>/dev/null || true
+            exit 1
+        fi
+        log "teldrive mount is ready."
+    fi
+
     log "Starting MergerFS unified layer (${LOCAL_LAYER_DIR}:${RCLONE_MOUNT_POINT} -> ${MERGERFS_MOUNT_POINT})..."
     # shellcheck disable=SC2046
     mergerfs $(build_mergerfs_args) &
@@ -187,7 +257,7 @@ main() {
 
     if ! wait_for_mount "$MERGERFS_MOUNT_POINT"; then
         log "mergerfs mount did not appear at ${MERGERFS_MOUNT_POINT} within ${MOUNT_TIMEOUT}s — exiting."
-        kill -TERM "$RCLONE_PID" "$MERGERFS_PID" 2>/dev/null
+        kill -TERM "$RCLONE_PID" "$TELDRIVE_PID" "$MERGERFS_PID" 2>/dev/null
         wait 2>/dev/null || true
         exit 1
     fi
@@ -200,7 +270,8 @@ main() {
     # Supervise both children; sleep in an interruptible child so signals are not lost.
     while [ "$SHUTDOWN" -eq 0 ] \
         && kill -0 "$RCLONE_PID" 2>/dev/null \
-        && kill -0 "$MERGERFS_PID" 2>/dev/null; do
+        && kill -0 "$MERGERFS_PID" 2>/dev/null \
+        && teldrive_alive; do
         sleep 5 &
         wait $! || true
     done
@@ -213,8 +284,10 @@ main() {
     # One of the children died unexpectedly: fail hard so the container restarts.
     if kill -0 "$RCLONE_PID" 2>/dev/null; then
         log "mergerfs (pid ${MERGERFS_PID}) exited unexpectedly — failing pod."
-    else
+    elif teldrive_alive; then
         log "rclone (pid ${RCLONE_PID}) exited unexpectedly — failing pod."
+    else
+        log "teldrive rclone (pid ${TELDRIVE_PID}) exited unexpectedly — failing pod."
     fi
     cleanup
     exit 1

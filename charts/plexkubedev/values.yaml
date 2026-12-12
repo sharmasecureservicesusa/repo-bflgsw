@@ -153,6 +153,95 @@ s4:
   remotePath: ""
 
 ## ---------------------------------------------------------------------------
+## Teldrive sidecar (Telegram-backed cloud drive) — 100% optional
+##
+## Adds postgres + teldrive sidecars to the Plex pod. The storage sidecar
+## mounts the teldrive files via the tgdrive/rclone fork (native "teldrive"
+## backend) and merges them into the Plex media layer next to the Mega S4
+## mount. Configure teldrive once via its web UI (phone + code login), then
+## create an API key in Settings and set teldrive.apiKey (or the
+## TELEDRIVE_API_KEY key of the existing secret).
+## ---------------------------------------------------------------------------
+teldrive:
+  enabled: false
+
+  image:
+    repository: ghcr.io/sharmasecureservicesusa/teldrive
+    tag: "dev"
+    pullPolicy: IfNotPresent
+
+  ## Port teldrive listens on inside the pod (also used by the storage
+  ## sidecar's rclone backend and the optional Service below).
+  port: 8080
+
+  ## Telegram app credentials (https://my.telegram.org/apps). Empty = use
+  ## teldrive's public sample app (id 2496). Provide your own pair for
+  ## production use.
+  appId: ""
+  appHash: ""
+
+  ## API key generated in the teldrive web UI (Settings -> API keys, shown
+  ## once). Leave empty for the first boot: the rclone mount still appears,
+  ## but file IO waits until an API key is configured.
+  apiKey: ""
+
+  ## JWT signing key. Empty = auto-generated (stable across upgrades).
+  signingKey: ""
+
+  ## Existing Secret with keys POSTGRES_PASSWORD, TELEDRIVE_DATABASE_URL,
+  ## TELEDRIVE_APP_ID, TELEDRIVE_APP_HASH, TELEDRIVE_SIGNING_KEY,
+  ## TELEDRIVE_API_KEY. When set, the chart does NOT create a Secret.
+  existingSecret: ""
+
+  ## Extra environment variables for the teldrive container.
+  extraEnv: []
+
+  ## rclone mount of the teldrive files (handled by the storage sidecar).
+  mount:
+    dir: /mnt/teldrive
+    rcAddr: 127.0.0.1:5573
+    vfsCacheDir: /cache/vfs-teldrive
+    vfsCacheMode: full
+    vfsCacheMaxSize: 10G
+
+  ## Optional Service for the teldrive web UI.
+  service:
+    enabled: false
+    type: ClusterIP
+    port: 8080
+
+  ## PostgreSQL backing store (sidecar container; teldrive connects over
+  ## 127.0.0.1:5432 in the shared pod network namespace).
+  postgres:
+    image:
+      repository: postgres
+      tag: "16-alpine"
+      pullPolicy: IfNotPresent
+    user: teldrive
+    database: teldrive
+    ## Password used in the chart-managed Secret. Empty = auto-generated
+    ## (letters/digits only, URL-safe, stable across upgrades). Overrides
+    ## must be URL-safe (no / @ : ? # [ ] %) because it is embedded in
+    ## TELEDRIVE_DATABASE_URL.
+    password: ""
+    existingClaim: ""
+    size: 5Gi
+    storageClass: ""
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 512Mi
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+## ---------------------------------------------------------------------------
 ## Persistence
 ## ---------------------------------------------------------------------------
 persistence:

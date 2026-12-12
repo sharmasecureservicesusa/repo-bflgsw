@@ -59,6 +59,20 @@ existing secret supplied via s4.existingSecret or a chart-managed secret.
 {{- default (printf "%s-s4" (include "plexkubedev.fullname" .)) .Values.s4.existingSecret }}
 {{- end }}
 
+{{/*
+Name of the Kubernetes Secret holding the Teldrive credentials/config
+(POSTGRES_PASSWORD, TELEDRIVE_DATABASE_URL, TELEDRIVE_APP_ID,
+TELEDRIVE_APP_HASH, TELEDRIVE_SIGNING_KEY, TELEDRIVE_API_KEY).
+*/}}
+{{- define "plexkubedev.teldriveSecretName" -}}
+{{- default (printf "%s-teldrive" (include "plexkubedev.fullname" .)) .Values.teldrive.existingSecret }}
+{{- end }}
+
+{{/* Claim name for the Teldrive PostgreSQL PVC (or an existing claim). */}}
+{{- define "plexkubedev.teldriveDbClaimName" -}}
+{{- default (printf "%s-teldrive-db" (include "plexkubedev.fullname" .)) .Values.teldrive.postgres.existingClaim }}
+{{- end }}
+
 {{/* Claim name for the SSD cache PVC (or an existing claim). */}}
 {{- define "plexkubedev.cacheClaimName" -}}
 {{- default (printf "%s-cache" (include "plexkubedev.fullname" .)) .Values.persistence.cache.existingClaim }}

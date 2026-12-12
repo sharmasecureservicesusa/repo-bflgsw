@@ -207,6 +207,7 @@ jobs:
             --set "s4.existingSecret=plex-s4"
             --set "plex.mediaMountPath=${MEDIA_PATH}"
             --set "storage.image.tag=${IMAGE_TAG}"
+            --set "teldrive.enabled=true"
           )
           echo "Deploying ${CHART_REF} into ${NS}/${RELEASE} (media mount: ${MEDIA_PATH})..."
           helm upgrade --install "${RELEASE}" "${CHART_REF}" \

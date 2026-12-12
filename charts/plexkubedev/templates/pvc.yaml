@@ -40,3 +40,22 @@ spec:
   storageClassName: {{ . | quote }}
   {{- end }}
 {{- end }}
+---
+{{/* Teldrive PostgreSQL data PVC (teldrive sidecar stack only). */}}
+{{- if and .Values.teldrive.enabled (not .Values.teldrive.postgres.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "plexkubedev.teldriveDbClaimName" . }}
+  labels:
+    {{- include "plexkubedev.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.teldrive.postgres.size }}
+  {{- with .Values.teldrive.postgres.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}

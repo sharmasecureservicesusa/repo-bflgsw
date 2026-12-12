@@ -1,6 +1,8 @@
 {{- $checksumConfig := include (print $.Template.BasePath "/configmap.yaml") . | sha256sum -}}
 {{- $checksumSecret := include (print $.Template.BasePath "/secret.yaml") . | sha256sum -}}
 {{- $s4ExistingSecret := .Values.s4.existingSecret -}}
+{{- $teldriveEnabled := .Values.teldrive.enabled -}}
+{{- $teldriveExistingSecret := .Values.teldrive.existingSecret -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,6 +14,9 @@ metadata:
     checksum/config: {{ $checksumConfig | quote }}
     {{- if not $s4ExistingSecret }}
     checksum/secret: {{ $checksumSecret | quote }}
+    {{- end }}
+    {{- if and $teldriveEnabled (not $teldriveExistingSecret) }}
+    checksum/teldrive-secret: {{ $checksumSecret | quote }}
     {{- end }}
 spec:
   replicas: 1
@@ -105,12 +110,32 @@ spec:
               value: {{ .Values.storage.rcloneExtraArgs | quote }}
             - name: MERGERFS_EXTRA_ARGS
               value: {{ .Values.storage.mergerfsExtraArgs | quote }}
+            {{- if $teldriveEnabled }}
+            - name: TELDRIVE_ENABLED
+              value: "true"
+            - name: TELDRIVE_MOUNT_DIR
+              value: {{ .Values.teldrive.mount.dir | quote }}
+            - name: TELEDRIVE_API_HOST
+              value: {{ printf "http://127.0.0.1:%d" (int .Values.teldrive.port) | quote }}
+            - name: RC_TELDRIVE_ADDR
+              value: {{ .Values.teldrive.mount.rcAddr | quote }}
+            - name: TELDRIVE_VFS_CACHE_DIR
+              value: {{ .Values.teldrive.mount.vfsCacheDir | quote }}
+            - name: TELDRIVE_VFS_CACHE_MODE
+              value: {{ .Values.teldrive.mount.vfsCacheMode | quote }}
+            - name: TELDRIVE_VFS_CACHE_MAX_SIZE
+              value: {{ .Values.teldrive.mount.vfsCacheMaxSize | quote }}
+            {{- end }}
             {{- with .Values.storage.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
           envFrom:
             - secretRef:
                 name: {{ include "plexkubedev.s4SecretName" . }}
+            {{- if $teldriveEnabled }}
+            - secretRef:
+                name: {{ include "plexkubedev.teldriveSecretName" . }}
+            {{- end }}
           startupProbe:
             exec:
               command: ["/bin/sh", "/usr/local/bin/healthcheck.sh"]
@@ -138,9 +163,102 @@ spec:
             - name: cache
               mountPath: {{ .Values.storage.localLayerDir }}
               subPath: local
+            {{- if $teldriveEnabled }}
+            - name: cache
+              mountPath: {{ .Values.teldrive.mount.vfsCacheDir }}
+              subPath: vfs-teldrive
+            {{- end }}
             - name: media
               mountPath: {{ .Values.storage.mergerfsMountPoint }}
               mountPropagation: Bidirectional
+        {{- if $teldriveEnabled }}
+        # ------------------------------------------------------------------
+        # Teldrive stack: PostgreSQL + teldrive (Telegram-backed cloud
+        # drive). The storage sidecar mounts the teldrive files with the
+        # tgdrive/rclone fork and merges them into the Plex media layer.
+        # ------------------------------------------------------------------
+        - name: postgres
+          image: "{{ .Values.teldrive.postgres.image.repository }}:{{ .Values.teldrive.postgres.image.tag }}"
+          imagePullPolicy: {{ .Values.teldrive.postgres.image.pullPolicy }}
+          env:
+            - name: POSTGRES_USER
+              value: {{ .Values.teldrive.postgres.user | quote }}
+            - name: POSTGRES_DB
+              value: {{ .Values.teldrive.postgres.database | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "plexkubedev.teldriveSecretName" . }}
+                  key: POSTGRES_PASSWORD
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pg
+          ports:
+            - name: postgres
+              containerPort: 5432
+              protocol: TCP
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ .Values.teldrive.postgres.user | quote }}, "-d", {{ .Values.teldrive.postgres.database | quote }}]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ .Values.teldrive.postgres.user | quote }}, "-d", {{ .Values.teldrive.postgres.database | quote }}]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ .Values.teldrive.postgres.user | quote }}, "-d", {{ .Values.teldrive.postgres.database | quote }}]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            {{- toYaml .Values.teldrive.postgres.resources | nindent 12 }}
+          volumeMounts:
+            - name: teldrive-db
+              mountPath: /var/lib/postgresql/data
+        - name: teldrive
+          image: "{{ .Values.teldrive.image.repository }}:{{ .Values.teldrive.image.tag }}"
+          imagePullPolicy: {{ .Values.teldrive.image.pullPolicy }}
+          env:
+            - name: TELEDRIVE_HTTP_ADDRESS
+              value: {{ printf "0.0.0.0:%d" (int .Values.teldrive.port) | quote }}
+            {{- with .Values.teldrive.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ include "plexkubedev.teldriveSecretName" . }}
+          ports:
+            - name: teldrive
+              containerPort: {{ .Values.teldrive.port }}
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /health/ready
+              port: teldrive
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: teldrive
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: teldrive
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.teldrive.resources | nindent 12 }}
+        {{- end }}
         # ------------------------------------------------------------------
         # Plex Media Server. The wait-for-media script replaces the image
         # entrypoint, blocks until the merged media mount is visible in this
@@ -240,6 +358,11 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
+        {{- if $teldriveEnabled }}
+        - name: teldrive-db
+          persistentVolumeClaim:
+            claimName: {{ include "plexkubedev.teldriveDbClaimName" . }}
+        {{- end }}
         - name: scripts
           configMap:
             name: {{ include "plexkubedev.scriptsName" . }}
