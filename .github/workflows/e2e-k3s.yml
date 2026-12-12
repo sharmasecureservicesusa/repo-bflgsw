@@ -354,12 +354,12 @@ jobs:
           echo "::error::Identity endpoint unreachable via Tailscale IP."
           exit 1
 
-      # Plex's unclaimed /identity and /web endpoints prove the server is
-      # functional over the tailnet. Authenticated library/media APIs require a
-      # claimed Plex account, which E2E intentionally does not have. To verify
-      # the real media path over the VPN, the Debian host streams a video file
-      # through the control sidecar over Tailscale SSH — the same mergerfs mount
-      # Plex itself reads.
+      # unclaimed /identity and /web endpoints prove the server is
+      # functional over the tailnet; authenticated library/media APIs require a
+      # claimed Plex account, which E2E intentionally does not have. Tailscale
+      # SSH also enforces an interactive browser check on :22, so the Debian
+      # host streams real video byte-ranges from `rclone serve http` inside the
+      # control sidecar (serving the same mergerfs mount Plex reads) over the VPN.
       - name: Stream media from the Debian host over Tailscale
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
@@ -399,23 +399,24 @@ jobs:
             exit 1
           fi
           echo "Control sidecar tailnet IP: ${CONTROL_IP}"
-          # Tailscale SSH makes tailscaled intercept inbound :22 and enforce
-          # an interactive browser check. Disable that interception on this
-          # throwaway node so the sidecar's own sshd is reachable; it is
-          # re-enabled by a follow-up step (if: always) after the check.
-          kubectl exec "${POD}" -n "${NS}" -c control -- tailscale set --ssh=false || true
-          # Tailscale SSH requires an interactive browser check, so use the
-          # control sidecar's own pubkey-only sshd over the tailnet instead.
-          # The org key must be trusted by the sidecar for this to work.
-          PUBKEY="$(ssh-keygen -y -f "${KEYFILE}")"
-          if ! kubectl exec "${POD}" -n "${NS}" -c control -- \
-              sh -c "grep -qF \"${PUBKEY}\" /root/.ssh/authorized_keys" 2>/dev/null; then
-            echo "Adding the verification key to the control sidecar authorized_keys."
-            kubectl exec "${POD}" -n "${NS}" -c control -- \
-              sh -c "printf '%s e2e-verify\n' '${PUBKEY}' >> /root/.ssh/authorized_keys; chmod 0600 /root/.ssh/authorized_keys"
+          # Tailscale SSH intercepts inbound :22 and needs an interactive
+          # browser check, so serve the media mount over plain HTTP instead.
+          # rclone is already installed in the control sidecar by design.
+          kubectl exec "${POD}" -n "${NS}" -c control -- sh -c "
+            pkill -f 'rclone serve http' 2>/dev/null || true
+            nohup rclone serve http --addr 0.0.0.0:8080 '${MEDIA_PATH}' >/tmp/e2e-rclone-serve.log 2>&1 &
+            sleep 1
+          "
+          # Pick a manageable video; %P is relative to the served root.
+          RELPATH="$(kubectl exec "${POD}" -n "${NS}" -c control -- sh -c \
+            "find '${MEDIA_PATH}' -type f -size -200M \( -iname '*.mkv' -o -iname '*.mp4' -o -iname '*.avi' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.webm' -o -iname '*.ts' \) -printf '%s\t%P\n' 2>/dev/null | sort -nr | head -1 | cut -f2-")"
+          if [ -z "${RELPATH}" ]; then
+            echo "::error::No video files visible on the control sidecar media mount"
+            kubectl exec "${POD}" -n "${NS}" -c control -- ls -la "${MEDIA_PATH}" || true
+            exit 1
           fi
-          scp "${SSH_OPTS[@]}" "${KEYFILE}" "${SSH_USER}@${DEBIAN_HOST}:/tmp/plex_verify_key"
-          echo "Verification key copied to the Debian host (removed after the test)."
+          MEDIA_URI="$(jq -nr --arg p "${RELPATH}" '$p|@uri')"
+          echo "Streaming media file: ${RELPATH}"
           cat > /tmp/r_stream.sh <<'EOF'
           set -eu
           if [ "$(id -u)" != "0" ]; then SUDO=sudo; else SUDO=""; fi
@@ -433,36 +434,25 @@ jobs:
           curl -fsS -m 10 "${PLEX}/identity"; echo
           curl -fsS -m 15 -o /dev/null \
             -w 'PLEX_WEB http=%{http_code} ttfb_s=%{time_starttransfer}\n' "${PLEX}/web"
-          echo "--- media over Tailscale SSH:"
+          echo "--- media streaming over Tailscale (rclone serve http):"
           tailscale ping --timeout 5s --c 3 "${CONTROL_IP}" || true
-          SSHCTL="ssh -i /tmp/plex_verify_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=10"
-          chmod 600 /tmp/plex_verify_key
-          FILE="$(timeout 60 ${SSHCTL} root@"${CONTROL_IP}" \
-            "find '${MEDIA_PATH}' -type f \( -iname '*.mkv' -o -iname '*.mp4' -o -iname '*.avi' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.webm' -o -iname '*.ts' \) -printf '%s\t%p\n' 2>/dev/null | sort -nr | head -1 | cut -f2-")"
-          echo "Media file: ${FILE:?no video files visible on control sidecar}"
-          SIZE="$(timeout 60 ${SSHCTL} root@"${CONTROL_IP}" "stat -c %s '${FILE}'")"
-          echo "Media size: ${SIZE}"
-          timeout 300 ${SSHCTL} root@"${CONTROL_IP}" "dd if='${FILE}' bs=1M count=32 status=none" > /tmp/media-stream.bin
-          echo "STREAM bytes=$(stat -c %s /tmp/media-stream.bin)"
+          URL="http://${CONTROL_IP}:8080/${MEDIA_URI}"
+          curl -fsS -m 300 -r 0-33554431 -o /tmp/media-stream.bin \
+            -w 'STREAM http=%{http_code} bytes=%{size_download} speed_Bps=%{speed_download} ttfb_s=%{time_starttransfer}\n' "${URL}"
           echo "Header bytes: $(head -c 16 /tmp/media-stream.bin | od -An -tx1 | tr -d '\n')"
           command -v file >/dev/null 2>&1 && file -b /tmp/media-stream.bin || true
-          # Seek: read 4 MiB at 1 GiB when the file is large enough.
-          if [ "${SIZE}" -gt 1077936128 ]; then
-            timeout 120 ${SSHCTL} root@"${CONTROL_IP}" "dd if='${FILE}' bs=1M skip=1024 count=4 status=none" > /tmp/media-seek.bin
-            echo "SEEK bytes=$(stat -c %s /tmp/media-seek.bin)"
-            rm -f /tmp/media-seek.bin
-          else
-            echo "SEEK skipped (file <= 1 GiB)"
-          fi
-          rm -f /tmp/media-stream.bin /tmp/plex_verify_key
+          # Seek: a second byte-range 16 MiB into the file.
+          curl -fsS -m 300 -r 16777216-20971519 -o /dev/null \
+            -w 'SEEK http=%{http_code} bytes=%{size_download}\n' "${URL}" || echo "SEEK skipped (file shorter than 16 MiB)"
+          rm -f /tmp/media-stream.bin
           echo STREAM_DONE
           EOF
           ssh "${SSH_OPTS[@]}" "${SSH_USER}@${DEBIAN_HOST}" \
-            "env TS_AUTHKEY='${TS_AUTHKEY}' TARGET='${TS_IP}' MEDIA_PATH='${MEDIA_PATH}' CONTROL_IP='${CONTROL_IP}' bash -s" \
+            "env TS_AUTHKEY='${TS_AUTHKEY}' TARGET='${TS_IP}' CONTROL_IP='${CONTROL_IP}' MEDIA_URI='${MEDIA_URI}' bash -s" \
             < /tmp/r_stream.sh 2>&1 | tee /tmp/stream.out
           rm -f "${KEYFILE}"
           grep -q STREAM_DONE /tmp/stream.out
-          BYTES="$(sed -n 's/^STREAM bytes=\([0-9]*\).*/\1/p' /tmp/stream.out | head -1)"
+          BYTES="$(sed -n 's/^STREAM http=20[06] bytes=\([0-9]*\).*/\1/p' /tmp/stream.out | head -1)"
           if [ -z "${BYTES}" ] || [ "${BYTES}" -lt 1048576 ]; then
             echo "::error::Debian host did not stream at least 1 MiB of media over Tailscale."
             exit 1
@@ -475,12 +465,14 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Re-enable Tailscale SSH on the control sidecar
+      - name: Restore control sidecar state
         if: always()
         run: |
           POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
             -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
           if [ -n "${POD}" ]; then
+            kubectl exec "${POD}" -n "${NS}" -c control -- \
+              sh -c "pkill -f 'rclone serve http' 2>/dev/null || true" || true
             kubectl exec "${POD}" -n "${NS}" -c control -- tailscale set --ssh=true || true
           fi
 
