@@ -291,12 +291,14 @@ jobs:
             kubectl exec "${POD}" -n "${NS}" -c control -- tailscale status
           fi
 
-          echo "--- runner-side view of plex-control (informational):"
-          tailscale status | grep plex-control || echo "::warning::plex-control not visible from runner"
-          if timeout 20 tailscale ssh root@plex-control echo CONNECTED; then
+          echo "--- runner-side Tailscale SSH check into the control sidecar (informational):"
+          CTRL_IP="$(kubectl exec "${POD}" -n "${NS}" -c control -- tailscale ip -4 \
+            | tr -d '\r' | grep -E '^100\.' | head -1)"
+          echo "control sidecar tailnet IP: ${CTRL_IP:-unknown}"
+          if [ -n "${CTRL_IP}" ] && timeout 30 tailscale ssh root@"${CTRL_IP}" echo CONNECTED; then
             echo "Tailscale SSH into the control sidecar works."
           else
-            echo "::warning::tailscale ssh to plex-control failed (non-fatal)"
+            echo "::warning::tailscale ssh to the control sidecar failed (non-fatal)"
           fi
 
       - name: Run helm test hook
@@ -383,6 +385,20 @@ jobs:
             exit 1
           fi
           echo "SSH user on Debian host: ${SSH_USER}"
+          # The control sidecar's tailnet node is not necessarily named
+          # "plex-control": Tailscale appends a suffix when the hostname is
+          # already taken in the tailnet (plex-control-5, ...). Resolve the
+          # live node from inside the pod instead of guessing.
+          POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
+            -o jsonpath='{.items[0].metadata.name}')"
+          CONTROL_IP="$(kubectl exec "${POD}" -n "${NS}" -c control -- tailscale ip -4 \
+            | tr -d '\r' | grep -E '^100\.' | head -1)"
+          if [ -z "${CONTROL_IP}" ]; then
+            echo "::error::Could not resolve the control sidecar's Tailscale IP"
+            kubectl logs "${POD}" -n "${NS}" -c control --tail=100 || true
+            exit 1
+          fi
+          echo "Control sidecar tailnet IP: ${CONTROL_IP}"
           cat > /tmp/r_stream.sh <<'EOF'
           set -eu
           if [ "$(id -u)" != "0" ]; then SUDO=sudo; else SUDO=""; fi
@@ -401,19 +417,19 @@ jobs:
           curl -fsS -m 15 -o /dev/null \
             -w 'PLEX_WEB http=%{http_code} ttfb_s=%{time_starttransfer}\n' "${PLEX}/web"
           echo "--- media over Tailscale SSH:"
-          tailscale ping --timeout 5s --c 3 plex-control || true
-          FILE="$(timeout 60 tailscale ssh root@plex-control \
+          tailscale ping --timeout 5s --c 3 "${CONTROL_IP}" || true
+          FILE="$(timeout 60 tailscale ssh root@"${CONTROL_IP}" \
             "find '${MEDIA_PATH}' -type f \( -iname '*.mkv' -o -iname '*.mp4' -o -iname '*.avi' -o -iname '*.mov' -o -iname '*.m4v' -o -iname '*.webm' -o -iname '*.ts' \) -printf '%s\t%p\n' 2>/dev/null | sort -nr | head -1 | cut -f2-")"
           echo "Media file: ${FILE:?no video files visible on control sidecar}"
-          SIZE="$(timeout 60 tailscale ssh root@plex-control "stat -c %s '${FILE}'")"
+          SIZE="$(timeout 60 tailscale ssh root@"${CONTROL_IP}" "stat -c %s '${FILE}'")"
           echo "Media size: ${SIZE}"
-          timeout 300 tailscale ssh root@plex-control "dd if='${FILE}' bs=1M count=32 status=none" > /tmp/media-stream.bin
+          timeout 300 tailscale ssh root@"${CONTROL_IP}" "dd if='${FILE}' bs=1M count=32 status=none" > /tmp/media-stream.bin
           echo "STREAM bytes=$(stat -c %s /tmp/media-stream.bin)"
           echo "Header bytes: $(head -c 16 /tmp/media-stream.bin | od -An -tx1 | tr -d '\n')"
           command -v file >/dev/null 2>&1 && file -b /tmp/media-stream.bin || true
           # Seek: read 4 MiB at 1 GiB when the file is large enough.
           if [ "${SIZE}" -gt 1077936128 ]; then
-            timeout 120 tailscale ssh root@plex-control "dd if='${FILE}' bs=1M skip=1024 count=4 status=none" > /tmp/media-seek.bin
+            timeout 120 tailscale ssh root@"${CONTROL_IP}" "dd if='${FILE}' bs=1M skip=1024 count=4 status=none" > /tmp/media-seek.bin
             echo "SEEK bytes=$(stat -c %s /tmp/media-seek.bin)"
             rm -f /tmp/media-seek.bin
           else
@@ -423,7 +439,7 @@ jobs:
           echo STREAM_DONE
           EOF
           ssh "${SSH_OPTS[@]}" "${SSH_USER}@${DEBIAN_HOST}" \
-            "env TS_AUTHKEY='${TS_AUTHKEY}' TARGET='${TS_IP}' MEDIA_PATH='${MEDIA_PATH}' bash -s" \
+            "env TS_AUTHKEY='${TS_AUTHKEY}' TARGET='${TS_IP}' MEDIA_PATH='${MEDIA_PATH}' CONTROL_IP='${CONTROL_IP}' bash -s" \
             < /tmp/r_stream.sh 2>&1 | tee /tmp/stream.out
           rm -f "${KEYFILE}"
           grep -q STREAM_DONE /tmp/stream.out
