@@ -99,9 +99,34 @@ jobs:
             echo "::error::OAuth failed and TAILSCALE_SETUP_AUTH_KEY is not set."
             exit 1
           fi
-          curl -fsSL https://tailscale.com/install.sh | sh
+          # The OAuth step already installs the tailscale package; reinstalling
+          # via apt restarts tailscaled through deb-systemd-invoke, which is
+          # unreliable on hosted runners and kills the live daemon/socket.
+          if ! command -v tailscale >/dev/null 2>&1; then
+            curl -fsSL https://tailscale.com/install.sh | sh
+          fi
+          # Ensure tailscaled is reachable; start it manually if systemd failed.
+          if ! sudo tailscale status >/dev/null 2>&1; then
+            echo "tailscaled not reachable; starting it manually"
+            sudo tailscaled --state=/var/lib/tailscale/tailscaled.state \
+              --statedir=/var/lib/tailscale \
+              >/tmp/tailscaled.log 2>&1 &
+            for i in $(seq 1 30); do
+              sudo tailscale status >/dev/null 2>&1 && break
+              sleep 1
+            done
+            sudo tailscale status >/dev/null 2>&1 || {
+              echo "::error::tailscaled did not come up; log follows"
+              cat /tmp/tailscaled.log
+              exit 1
+            }
+          fi
           sudo tailscale up --authkey="${TS_AUTHKEY_VALUE}" \
-            --hostname="plexkubedev-e2e-${GITHUB_RUN_ID}"
+            --hostname="plexkubedev-e2e-${GITHUB_RUN_ID}" || {
+              echo "::error::tailscale up failed; daemon log follows"
+              sudo tail -n 50 /tmp/tailscaled.log 2>/dev/null || true
+              exit 1
+            }
 
       - name: Verify Tailscale connectivity
         run: |
