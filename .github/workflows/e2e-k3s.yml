@@ -399,6 +399,11 @@ jobs:
             exit 1
           fi
           echo "Control sidecar tailnet IP: ${CONTROL_IP}"
+          # Tailscale SSH makes tailscaled intercept inbound :22 and enforce
+          # an interactive browser check. Disable that interception on this
+          # throwaway node so the sidecar's own sshd is reachable; it is
+          # re-enabled by a follow-up step (if: always) after the check.
+          kubectl exec "${POD}" -n "${NS}" -c control -- tailscale set --ssh=false || true
           # Tailscale SSH requires an interactive browser check, so use the
           # control sidecar's own pubkey-only sshd over the tailnet instead.
           # The org key must be trusted by the sidecar for this to work.
@@ -469,6 +474,15 @@ jobs:
             grep -E '^(Debian tailnet IP|PLEX_WEB|Media file|Media size|STREAM|SEEK|Header bytes|pong)' /tmp/stream.out || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Re-enable Tailscale SSH on the control sidecar
+        if: always()
+        run: |
+          POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
+            -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+          if [ -n "${POD}" ]; then
+            kubectl exec "${POD}" -n "${NS}" -c control -- tailscale set --ssh=true || true
+          fi
 
       - name: Diagnostics on failure
         if: failure()
