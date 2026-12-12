@@ -123,16 +123,16 @@ jobs:
       - name: Install k3s
         run: |
           set -euo pipefail
+          # Bidirectional mount propagation requires a shared root mount in
+          # the CONTAINER RUNTIME's mount namespace: share / before k3s starts
+          # its embedded containerd, then restart once to be sure its ns sees it.
+          sudo mount --make-rshared /
+          findmnt -o TARGET,PROPAGATION /
           curl -sfL https://get.k3s.io | sudo sh -s - \
             --write-kubeconfig-mode 644 \
             --disable traefik \
             --node-name plexkubedev-e2e
-          # Bidirectional mount propagation requires the host's root mount to
-          # be shared; GitHub runner VMs mount / private by default, which
-          # silently traps the storage sidecar's mergerfs mount in its own
-          # mount namespace.
-          sudo mount --make-rshared /
-          findmnt -o TARGET,PROPAGATION / || true
+          sudo systemctl restart k3s
           echo "KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >> "$GITHUB_ENV"
 
       - name: Wait for k3s cluster readiness
