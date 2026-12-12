@@ -1,0 +1,70 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "plexkubedev.fullname" . }}
+  labels:
+    {{- include "plexkubedev.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  {{- if and (ne .Values.service.type "ClusterIP") .Values.service.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ .Values.service.externalTrafficPolicy }}
+  {{- end }}
+  {{- if and (eq .Values.service.type "LoadBalancer") .Values.service.loadBalancerIP }}
+  loadBalancerIP: {{ .Values.service.loadBalancerIP | quote }}
+  {{- end }}
+  {{- with .Values.service.sessionAffinity }}
+  sessionAffinity: {{ . }}
+  {{- end }}
+  ports:
+    - name: plex
+      port: {{ .Values.service.port }}
+      targetPort: plex
+      protocol: TCP
+      {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePort }}
+      nodePort: {{ .Values.service.nodePort }}
+      {{- end }}
+    {{- if .Values.service.discovery.enabled }}
+    # Plex GDM local-network discovery.
+    - name: gdm-32410
+      port: 32410
+      targetPort: 32410
+      protocol: UDP
+    - name: gdm-32412
+      port: 32412
+      targetPort: 32412
+      protocol: UDP
+    - name: gdm-32413
+      port: 32413
+      targetPort: 32413
+      protocol: UDP
+    - name: gdm-32414
+      port: 32414
+      targetPort: 32414
+      protocol: UDP
+    {{- end }}
+    {{- if .Values.service.dlna.enabled }}
+    # DLNA server.
+    - name: dlna-udp
+      port: 1900
+      targetPort: 1900
+      protocol: UDP
+    - name: dlna-tcp
+      port: 32469
+      targetPort: 32469
+      protocol: TCP
+    {{- end }}
+    {{- range .Values.service.extraPorts }}
+    - name: {{ required "service.extraPorts entries need a \"name\"" .name }}
+      port: {{ required "service.extraPorts entries need a \"port\"" .port }}
+      targetPort: {{ .targetPort | default .port }}
+      protocol: {{ .protocol | default "TCP" }}
+      {{- if and (eq $.Values.service.type "NodePort") .nodePort }}
+      nodePort: {{ .nodePort }}
+      {{- end }}
+    {{- end }}
+  selector:
+    {{- include "plexkubedev.selectorLabels" . | nindent 4 }}

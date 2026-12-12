@@ -1,37 +1,48 @@
-# Stage 1: Upstream rclone source binary
-FROM rclone/rclone:latest AS source
+# syntax=docker/dockerfile:1
 
-# Stage 2: Hardened, production-ready runtime environment
+# =============================================================================
+# plexkubedev storage sidecar: rclone VFS mount (MEGA S4) + MergerFS unified
+# media layer for the Plex Media Server pod.
+#
+# Runs as a PRIVILEGED sidecar in Kubernetes with mountPropagation: Bidirectional.
+# Runs as root by default: FUSE mounting (rclone/mergerfs) with mount propagation
+# requires root; credentials are injected via environment (no config files).
+# =============================================================================
+
+# Stage 1: upstream, statically-linked rclone binary (pinned for reproducible builds)
+FROM rclone/rclone:1.68.2 AS rclone-bin
+
+# Stage 2: hardened runtime
 FROM alpine:3.21 AS final
 
-LABEL org.opencontainers.image.title="plexkubedev-rclone" \
-      org.opencontainers.image.description="Plex Media Server rclone S4 sidecar container for Kubernetes" \
-      org.opencontainers.image.authors="sharmasecureservicesusa"
+LABEL org.opencontainers.image.title="plexkubedev-storage-sidecar" \
+      org.opencontainers.image.description="Plex Media Server storage sidecar: rclone VFS mount (S3-compatible object storage) + MergerFS unified layer" \
+      org.opencontainers.image.authors="sharmasecureservicesusa" \
+      org.opencontainers.image.source="https://github.com/sharmasecureservicesusa/repo-bflgsw" \
+      org.opencontainers.image.licenses="MIT"
 
-# Install runtime dependencies: ca-certificates for TLS, tzdata for timezone, fuse3 for FUSE mounts, and wget for health checks
-RUN apk --no-cache add ca-certificates fuse3 tzdata wget
+# Runtime deps:
+#   ca-certificates : TLS for S4/S3 endpoints
+#   fuse3           : FUSE3 support incl. fusermount3
+#   mergerfs        : unified local-write-layer + remote-mount overlay (pulls libfuse3)
+#   tzdata          : timezone data
+#   wget            : healthcheck against rclone metrics endpoint
+RUN apk --no-cache add ca-certificates fuse3 mergerfs tzdata wget
 
-# Create dedicated non-root user and group with explicit UID/GID
-RUN addgroup -g 10001 -S rclone && \
-    adduser -u 10001 -S -G rclone -h /home/rclone -s /bin/sh rclone
+# rclone binary from the pinned upstream image
+COPY --from=rclone-bin /usr/local/bin/rclone /usr/local/bin/rclone
 
-# Set up required directory hierarchy and grant ownership to non-root user
-RUN mkdir -p /config/rclone /data /cache /mnt/media /home/rclone && \
-    chown -R rclone:rclone /config /data /cache /mnt/media /home/rclone
+# Orchestration + healthcheck scripts
+COPY scripts/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY scripts/healthcheck.sh /usr/local/bin/healthcheck.sh
 
-# Copy statically compiled rclone binary from source stage
-COPY --from=source /usr/local/bin/rclone /usr/local/bin/rclone
+RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/healthcheck.sh && \
+    mkdir -p /cache/local /cache/vfs /mnt/remote /mnt/media
 
-# Enforce non-root execution
-USER rclone:rclone
-WORKDIR /home/rclone
-
-# Expose remote control and metrics endpoint
+# rclone remote-control / metrics listener (bound to loopback at runtime)
 EXPOSE 5572
 
-# Health check against rclone metrics endpoint
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD wget -qO- http://127.0.0.1:5572/metrics > /dev/null || exit 1
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=5 \
+    CMD ["/usr/local/bin/healthcheck.sh"]
 
-ENTRYPOINT ["rclone"]
-CMD ["rcd", "--rc-addr", ":5572", "--rc-no-auth", "--rc-enable-metrics"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

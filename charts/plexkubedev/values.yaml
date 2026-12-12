@@ -1,0 +1,224 @@
+# =============================================================================
+# Default values for the plexkubedev Helm chart.
+#
+# Architecture: a privileged storage sidecar (rclone VFS mount of a Mega S4
+# bucket + MergerFS unified layer) publishes media into a shared volume that
+# the Plex container mounts. Writes land on an SSD-backed cache PVC; reads
+# fall through to S4. See docs/ARCHITECTURE.md for the full rationale.
+# =============================================================================
+
+## Override the chart name and/or the full release name.
+nameOverride: ""
+fullnameOverride: ""
+
+## Image pull secrets for PRIVATE container registries (e.g. the GHCR-hosted
+## storage sidecar image in a private repo). Kubernetes syntax:
+##   imagePullSecrets:
+##     - name: ghcr-regcred
+imagePullSecrets: []
+
+## Grace period before SIGKILL — gives rclone time to flush the VFS cache and
+## mergerfs to unmount cleanly when the pod is stopped.
+terminationGracePeriodSeconds: 120
+
+## ---------------------------------------------------------------------------
+## Service account (the workload needs no Kubernetes API access)
+## ---------------------------------------------------------------------------
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+## ---------------------------------------------------------------------------
+## Plex Media Server container
+## ---------------------------------------------------------------------------
+plex:
+  image:
+    repository: plexinc/plexmediaserver
+    tag: "latest"
+    pullPolicy: IfNotPresent
+
+  ## Path INSIDE the Plex container where the merged media layer appears.
+  ## (The CD pipeline sets this from the PLEX_MEDIA_PATH repo variable.)
+  mediaMountPath: /media
+
+  ## Seconds the Plex container waits for the storage sidecar's merged media
+  ## mount to become visible before failing.
+  mediaWaitTimeout: 300
+
+  ## Plex Claim token from https://plex.tv/claim — zero-touch claim on first
+  ## boot. Leave empty to claim manually via the web UI.
+  claim: ""
+
+  ## Server timezone.
+  timezone: UTC
+
+  ## Extra environment variables for the Plex container.
+  extraEnv: []
+  #  - name: PLEX_ADVERTISE_URL
+  #    value: "https://plex.example.com:32400"
+
+  ## Plex container securityContext (image runs as root; /init drops privs).
+  securityContext: {}
+
+  ## Resource requests/limits. When gpu.enabled=true the GPU vendor resource
+  ## is merged into requests AND limits automatically (see _helpers.tpl).
+  resources: {}
+  #  requests:
+  #    cpu: 500m
+  #    memory: 1Gi
+  #  limits:
+  #    cpu: "4"
+  #    memory: 8Gi
+
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+## ---------------------------------------------------------------------------
+## GPU acceleration (100% optional)
+## ---------------------------------------------------------------------------
+gpu:
+  enabled: false
+  ## nvidia -> resources "nvidia.com/gpu" + NVIDIA_* env vars
+  ## intel  -> resources "gpu.intel.com/i915" + /dev/dri hostPath mount
+  vendor: nvidia
+  count: 1
+  ## Optional RuntimeClass name (e.g. "nvidia"); empty = none.
+  runtimeClassName: ""
+
+## ---------------------------------------------------------------------------
+## Storage sidecar (rclone + MergerFS) — image built by this repository
+## ---------------------------------------------------------------------------
+storage:
+  image:
+    repository: ghcr.io/sharmasecureservicesusa/repo-bflgsw
+    tag: "latest"
+    pullPolicy: IfNotPresent
+
+  ## Internal mount-point layout (defaults match the Dockerfile).
+  rcloneRemoteName: s4
+  rcloneMountPoint: /mnt/remote
+  mergerfsMountPoint: /mnt/media   # == the shared "media" volume mount point
+  localLayerDir: /cache/local
+  vfsCacheDir: /cache/vfs
+
+  ## rclone remote-control/metrics address (bound to loopback only).
+  rcAddr: 127.0.0.1:5572
+
+  ## Seconds to wait for each mount before the sidecar fails.
+  mountTimeout: 120
+
+  ## VFS cache tuning (defaults optimized for high-bitrate video streaming).
+  vfsCacheMode: full
+  vfsCacheMaxSize: 30G
+  vfsReadChunkSize: 128M
+  vfsReadChunkSizeLimit: 1G
+  vfsDirCacheTime: 1h
+  vfsBufferSize: 64M
+  vfsReadAhead: 512M
+
+  ## Extra CLI args (word-split; args containing spaces need extra quoting).
+  rcloneExtraArgs: ""
+  mergerfsExtraArgs: ""
+
+  ## Extra environment variables for the sidecar.
+  extraEnv: []
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+## ---------------------------------------------------------------------------
+## Mega S4 (S3-compatible) configuration
+## ---------------------------------------------------------------------------
+s4:
+  ## Name of an existing Kubernetes Secret containing the keys S4_ACCESS_KEY,
+  ## S4_SECRET_KEY, S4_ENDPOINT_URL, S4_MEDIA_BUCKET. When set, the chart does
+  ## NOT create a Secret (the values below are ignored).
+  existingSecret: ""
+
+  ## Used only when existingSecret is empty (chart creates the Secret).
+  accessKey: ""
+  secretKey: ""
+  endpointUrl: ""    # e.g. https://s3.us-east-1.s4.mega.io
+  bucket: ""
+  ## Optional sub-path inside the bucket (no leading/trailing slash).
+  remotePath: ""
+
+## ---------------------------------------------------------------------------
+## Persistence
+## ---------------------------------------------------------------------------
+persistence:
+  ## SSD cache PVC: hosts the VFS cache (subPath "vfs"), the MergerFS local
+  ## write layer (subPath "local") and the Plex transcode dir (subPath
+  ## "transcode"). Use an SSD-backed StorageClass in production.
+  cache:
+    enabled: true
+    existingClaim: ""
+    size: 30Gi
+    storageClass: ""    # empty = cluster default StorageClass
+    accessMode: ReadWriteOnce
+
+  ## Plex configuration/database PVC (mounted at /config).
+  config:
+    enabled: true
+    existingClaim: ""
+    size: 10Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+
+## ---------------------------------------------------------------------------
+## Service
+## ---------------------------------------------------------------------------
+service:
+  type: ClusterIP      # ClusterIP | NodePort | LoadBalancer
+  port: 32400
+  annotations: {}
+  ## "Local" | "Cluster" — only applied for NodePort/LoadBalancer.
+  externalTrafficPolicy: ""
+  ## Only applied for LoadBalancer.
+  loadBalancerIP: ""
+  ## Only applied for NodePort; empty = auto-assign.
+  nodePort: ""
+  sessionAffinity: None
+
+  ## Plex GDM local-network discovery (UDP 32410/32412/32413/32414).
+  discovery:
+    enabled: false
+
+  ## DLNA server (UDP 1900, TCP 32469).
+  dlna:
+    enabled: false
+
+  ## Arbitrary extra ports.
+  extraPorts: []
+  #  - name: https
+  #    port: 8443
+  #    targetPort: 32400
+  #    protocol: TCP
+
+## ---------------------------------------------------------------------------
+## Ingress
+## ---------------------------------------------------------------------------
+ingress:
+  enabled: false
+  className: ""        # e.g. nginx / traefik
+  annotations: {}
+  #  nginx.ingress.kubernetes.io/proxy-body-size: "0"
+  #  nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  hosts:
+    - host: plex.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: plex-tls
+  #    hosts:
+  #      - plex.example.com

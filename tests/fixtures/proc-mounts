@@ -1,0 +1,6 @@
+sysfs /sys sysfs rw,nosuid,nodev,noexec,relatime 0 0
+proc /proc proc rw,nosuid,nodev,noexec,relatime 0 0
+/dev/sda1 / ext4 rw,relatime 0 0
+tmpfs /tmp tmpfs rw,nosuid 0 0
+s4:media /mnt/remote fuse.rclone rw,nosuid,nodev,allow_other 0 0
+local:remote /mnt/media fuse.mergerfs rw,nosuid,nodev,allow_other 0 0

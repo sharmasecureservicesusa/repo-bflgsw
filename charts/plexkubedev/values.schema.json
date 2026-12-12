@@ -1,0 +1,226 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "plexkubedev chart values",
+  "type": "object",
+  "properties": {
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": { "name": { "type": "string" } },
+        "required": ["name"]
+      }
+    },
+    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 0 },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" },
+        "annotations": { "type": "object" }
+      }
+    },
+    "plex": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "object",
+          "properties": {
+            "repository": { "type": "string" },
+            "tag": { "type": "string" },
+            "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+          }
+        },
+        "mediaMountPath": { "type": "string", "pattern": "^/" },
+        "mediaWaitTimeout": { "type": "integer", "minimum": 1 },
+        "claim": { "type": "string" },
+        "timezone": { "type": "string" },
+        "extraEnv": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "name": { "type": "string" } },
+            "required": ["name"]
+          }
+        },
+        "securityContext": { "type": "object" },
+        "resources": { "type": "object" },
+        "podAnnotations": { "type": "object" },
+        "podLabels": { "type": "object" },
+        "nodeSelector": { "type": "object" },
+        "tolerations": { "type": "array" },
+        "affinity": { "type": "object" },
+        "priorityClassName": { "type": "string" }
+      }
+    },
+    "gpu": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "vendor": { "type": "string", "enum": ["nvidia", "intel"] },
+        "count": { "type": "integer", "minimum": 1 },
+        "runtimeClassName": { "type": "string" }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "object",
+          "properties": {
+            "repository": { "type": "string" },
+            "tag": { "type": "string" },
+            "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+          }
+        },
+        "rcloneRemoteName": { "type": "string", "pattern": "^[a-zA-Z0-9_]+$" },
+        "rcloneMountPoint": { "type": "string", "pattern": "^/" },
+        "mergerfsMountPoint": { "type": "string", "pattern": "^/" },
+        "localLayerDir": { "type": "string", "pattern": "^/" },
+        "vfsCacheDir": { "type": "string", "pattern": "^/" },
+        "rcAddr": { "type": "string" },
+        "mountTimeout": { "type": "integer", "minimum": 1 },
+        "vfsCacheMode": { "type": "string", "enum": ["off", "minimal", "writes", "full"] },
+        "vfsCacheMaxSize": { "type": "string" },
+        "vfsReadChunkSize": { "type": "string" },
+        "vfsReadChunkSizeLimit": { "type": "string" },
+        "vfsDirCacheTime": { "type": "string" },
+        "vfsBufferSize": { "type": "string" },
+        "vfsReadAhead": { "type": "string" },
+        "rcloneExtraArgs": { "type": "string" },
+        "mergerfsExtraArgs": { "type": "string" },
+        "extraEnv": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": { "name": { "type": "string" } },
+            "required": ["name"]
+          }
+        },
+        "resources": { "type": "object" }
+      }
+    },
+    "s4": {
+      "type": "object",
+      "properties": {
+        "existingSecret": { "type": "string" },
+        "accessKey": { "type": "string" },
+        "secretKey": { "type": "string" },
+        "endpointUrl": { "type": "string" },
+        "bucket": { "type": "string" },
+        "remotePath": { "type": "string" }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "cache": { "$ref": "#/definitions/persistenceEntry" },
+        "config": { "$ref": "#/definitions/persistenceEntry" }
+      }
+    },
+    "service": {
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "annotations": { "type": "object" },
+        "externalTrafficPolicy": { "type": "string", "enum": ["", "Cluster", "Local"] },
+        "loadBalancerIP": { "type": "string" },
+        "nodePort": { "type": ["integer", "string"] },
+        "sessionAffinity": { "type": "string", "enum": ["None", "ClientIP"] },
+        "discovery": {
+          "type": "object",
+          "properties": { "enabled": { "type": "boolean" } }
+        },
+        "dlna": {
+          "type": "object",
+          "properties": { "enabled": { "type": "boolean" } }
+        },
+        "extraPorts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "maxLength": 15 },
+              "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+              "targetPort": { "type": ["integer", "string"] },
+              "protocol": { "type": "string", "enum": ["TCP", "UDP", "SCTP"] },
+              "nodePort": { "type": "integer", "minimum": 1, "maximum": 65535 }
+            },
+            "required": ["name", "port"]
+          }
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" },
+        "annotations": { "type": "object" },
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "host": { "type": "string" },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": { "type": "string", "pattern": "^/" },
+                    "pathType": { "type": "string", "enum": ["Prefix", "Exact", "ImplementationSpecific"] }
+                  },
+                  "required": ["path", "pathType"]
+                }
+              }
+            },
+            "required": ["host", "paths"]
+          }
+        },
+        "tls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "secretName": { "type": "string" },
+              "hosts": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "s4": {
+        "type": "object",
+        "properties": {
+          "existingSecret": { "type": "string", "maxLength": 0 }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "s4": {
+        "required": ["endpointUrl", "bucket"]
+      }
+    }
+  },
+  "definitions": {
+    "persistenceEntry": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "existingClaim": { "type": "string" },
+        "size": { "type": "string", "pattern": "^[1-9][0-9]*(Gi|Mi|Ti)$" },
+        "storageClass": { "type": "string" },
+        "accessMode": { "type": "string", "enum": ["ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod"] }
+      }
+    }
+  }
+}

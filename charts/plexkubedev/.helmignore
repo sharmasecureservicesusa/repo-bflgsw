@@ -1,0 +1,19 @@
+# Patterns to ignore when building the chart package.
+# Standard Helm .helmignore plus chart-development-only directories.
+
+.git/
+.github/
+.idea/
+.vscode/
+*.swp
+*.swo
+*.tmp
+*.tgz
+
+# Test specs and CI values are not part of the packaged chart.
+# Anchored to the chart root so templates/tests/ (helm test hooks) survives.
+/tests/
+/ci/
+
+# Documentation not needed inside the tarball.
+*.md

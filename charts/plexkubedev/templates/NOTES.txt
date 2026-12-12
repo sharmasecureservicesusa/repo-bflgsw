@@ -1,0 +1,78 @@
+{{/*
+Warnings first: the release is useless without Mega S4 credentials when the
+chart manages the Secret itself.
+*/}}
+{{- if and (not .Values.s4.existingSecret) (or (not .Values.s4.accessKey) (not .Values.s4.secretKey) (not .Values.s4.endpointUrl) (not .Values.s4.bucket)) }}
+
+=============================================================================
+WARNING: Mega S4 credentials are incomplete.
+=============================================================================
+The chart is creating a Secret (s4.existingSecret is empty), but one or more
+of s4.accessKey, s4.secretKey, s4.endpointUrl and s4.bucket are blank. The
+storage sidecar will fail to mount the bucket.
+
+Install with, for example:
+  helm upgrade --install plex charts/plexkubedev \
+    --set s4.accessKey='...' --set s4.secretKey='...' \
+    --set s4.endpointUrl='https://...' --set s4.bucket='...'
+=============================================================================
+{{- end }}
+
+{{ $fullname := include "plexkubedev.fullname" . }}
+{{ $port := .Values.service.port }}
+
+Plex Media Server has been deployed as release "{{ .Release.Name }}".
+
+{{- if .Values.ingress.enabled }}
+
+1. Access via Ingress:
+{{- range .Values.ingress.hosts }}
+{{- $host := .host }}
+{{- range .paths }}
+   http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host }}{{ .path }}
+{{- end }}
+{{- end }}
+   (DNS must point the hostname at your ingress controller.)
+
+{{- else if eq .Values.service.type "LoadBalancer" }}
+
+1. Access via the LoadBalancer (it can take a minute to get an external IP):
+
+   kubectl --namespace {{ .Release.Namespace }} get svc {{ $fullname }} -w
+
+   Then open: http://<EXTERNAL-IP>:{{ $port }}/web
+
+{{- else if eq .Values.service.type "NodePort" }}
+
+1. Access via NodePort:
+
+   kubectl --namespace {{ .Release.Namespace }} get svc {{ $fullname }} \
+     -o jsonpath='{.spec.ports[?(@.name=="plex")].nodePort}'
+
+   Then open: http://<NODE-IP>:<NODE-PORT>/web
+
+{{- else }}
+
+1. Access via port-forward (ClusterIP service):
+
+   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ $fullname }} {{ $port }}:{{ $port }}
+
+   Then open: http://localhost:{{ $port }}/web
+
+{{- end }}
+
+2. First boot: claim the server at https://plex.tv/claim
+{{- if .Values.plex.claim }}
+   (a PLEX_CLAIM token was provided; the server should claim automatically).
+{{- else }}
+   (no plex.claim was set — sign in and claim the server in the web UI).
+{{- end }}
+
+3. Storage health — the merged media view is served at
+   "{{ .Values.plex.mediaMountPath }}" inside the plex container:
+
+   kubectl --namespace {{ .Release.Namespace }} logs deploy/{{ $fullname }} -c storage
+   kubectl --namespace {{ .Release.Namespace }} exec -it deploy/{{ $fullname }} -c plex -- ls {{ .Values.plex.mediaMountPath }}
+
+   If media never appears, check the storage sidecar logs (rclone/mount
+   errors) and the S4 credentials described above.

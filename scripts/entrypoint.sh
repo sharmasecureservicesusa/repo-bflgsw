@@ -1,0 +1,225 @@
+#!/bin/sh
+# =============================================================================
+# entrypoint.sh — storage sidecar supervisor for plexkubedev.
+#
+# Orchestrates, in order:
+#   1. Validate configuration (from environment, injected by Kubernetes Secret)
+#   2. Export rclone S3 backend config as RCLONE_CONFIG_<NAME>_* env vars
+#   3. Start `rclone mount` of the S4 bucket with VFS full caching (background)
+#   4. Wait for the remote mount to appear
+#   5. Start `mergerfs` unifying the local write layer + remote mount (background)
+#   6. Mark ready, then supervise both processes; clean shutdown on SIGTERM/SIGINT
+#
+# All tuning knobs are environment variables — see the Helm chart values.yaml.
+# Set ENTRYPOINT_TESTING=1 to source this file from unit tests without running main.
+# =============================================================================
+set -u
+
+# `--` passthrough: run an arbitrary command in this image instead of the
+# supervisor (used by CI smoke tests and `kubectl exec ... -- rclone version`).
+if [ "${1:-}" = "--" ]; then
+    shift
+    exec "$@"
+fi
+
+# --- Configurable knobs (Helm chart renders these via `env`) -----------------
+RCLONE_REMOTE_NAME="${RCLONE_REMOTE_NAME:-s4}"
+S4_MEDIA_BUCKET="${S4_MEDIA_BUCKET:-${S4_BUCKET:-}}"
+S4_ENDPOINT_URL="${S4_ENDPOINT_URL:-${S4_ENDPOINT:-}}"
+S4_REMOTE_PATH="${S4_REMOTE_PATH:-}"
+# Credentials: S4_ACCESS_KEY / S4_SECRET_KEY are canonical (matching the
+# Kubernetes Secret keys and the GitHub Actions secrets S4_ACCESS_KEY /
+# S4_SECRET_KEY). The rclone-convention AWS_ACCESS_KEY_ID /
+# AWS_SECRET_ACCESS_KEY are accepted as fallbacks.
+S4_ACCESS_KEY="${S4_ACCESS_KEY:-${AWS_ACCESS_KEY_ID:-}}"
+S4_SECRET_KEY="${S4_SECRET_KEY:-${AWS_SECRET_ACCESS_KEY:-}}"
+
+RCLONE_MOUNT_POINT="${RCLONE_MOUNT_POINT:-/mnt/remote}"
+MERGERFS_MOUNT_POINT="${MERGERFS_MOUNT_POINT:-/mnt/media}"
+LOCAL_LAYER_DIR="${LOCAL_LAYER_DIR:-/cache/local}"
+VFS_CACHE_DIR="${VFS_CACHE_DIR:-/cache/vfs}"
+RC_ADDR="${RC_ADDR:-127.0.0.1:5572}"
+MOUNTS_FILE="${MOUNTS_FILE:-/proc/mounts}"
+
+VFS_CACHE_MODE="${VFS_CACHE_MODE:-full}"
+VFS_CACHE_MAX_SIZE="${VFS_CACHE_MAX_SIZE:-30G}"
+VFS_READ_CHUNK_SIZE="${VFS_READ_CHUNK_SIZE:-128M}"
+VFS_READ_CHUNK_SIZE_LIMIT="${VFS_READ_CHUNK_SIZE_LIMIT:-1G}"
+VFS_DIR_CACHE_TIME="${VFS_DIR_CACHE_TIME:-1h}"
+VFS_BUFFER_SIZE="${VFS_BUFFER_SIZE:-64M}"
+VFS_READ_AHEAD="${VFS_READ_AHEAD:-512M}"
+
+MERGERFS_EXTRA_ARGS="${MERGERFS_EXTRA_ARGS:-}"
+RCLONE_EXTRA_ARGS="${RCLONE_EXTRA_ARGS:-}"
+MOUNT_TIMEOUT="${MOUNT_TIMEOUT:-120}"
+READY_FILE="${READY_FILE:-/tmp/storage-ready}"
+
+RCLONE_PID=""
+MERGERFS_PID=""
+SHUTDOWN=0
+
+log() { echo "[storage-sidecar] $(date -u '+%Y-%m-%dT%H:%M:%SZ') $*"; }
+die() { log "FATAL: $*"; exit 1; }
+
+# --- Validation --------------------------------------------------------------
+validate_config() {
+    [ -n "$S4_MEDIA_BUCKET" ] || die "S4_MEDIA_BUCKET is required"
+    [ -n "$S4_ENDPOINT_URL" ] || die "S4_ENDPOINT_URL is required (e.g. https://s3.us-east-1.s4.mega.io)"
+    [ -n "$S4_ACCESS_KEY" ] || die "S4_ACCESS_KEY is required (or AWS_ACCESS_KEY_ID)"
+    [ -n "$S4_SECRET_KEY" ] || die "S4_SECRET_KEY is required (or AWS_SECRET_ACCESS_KEY)"
+    case "$S4_REMOTE_PATH" in
+        /*|*/) die "S4_REMOTE_PATH must be relative, without leading/trailing slashes: '$S4_REMOTE_PATH'" ;;
+    esac
+    case "$RCLONE_REMOTE_NAME" in
+        *[!a-zA-Z0-9_]*) die "RCLONE_REMOTE_NAME may only contain [a-zA-Z0-9_]: '$RCLONE_REMOTE_NAME'" ;;
+    esac
+    return 0
+}
+
+# --- rclone backend config via environment (no config files on disk) ---------
+configure_rclone_env() {
+    _UPPER=$(printf '%s' "$RCLONE_REMOTE_NAME" | tr '[:lower:]-' '[:upper:]_')
+    export "RCLONE_CONFIG_${_UPPER}_TYPE=s3"
+    export "RCLONE_CONFIG_${_UPPER}_PROVIDER=Other"
+    export "RCLONE_CONFIG_${_UPPER}_ENDPOINT=$S4_ENDPOINT_URL"
+    export "RCLONE_CONFIG_${_UPPER}_ACCESS_KEY_ID=$S4_ACCESS_KEY"
+    export "RCLONE_CONFIG_${_UPPER}_SECRET_ACCESS_KEY=$S4_SECRET_KEY"
+    # AWS-convention fallbacks so plain `rclone lsd s4:` / debugging tools work too.
+    export AWS_ACCESS_KEY_ID="$S4_ACCESS_KEY"
+    export AWS_SECRET_ACCESS_KEY="$S4_SECRET_KEY"
+}
+
+# --- Argument builders (one arg per line; unit-tested) ------------------------
+build_rclone_args() {
+    printf '%s\n' \
+        "mount" \
+        "${RCLONE_REMOTE_NAME}:${S4_MEDIA_BUCKET}${S4_REMOTE_PATH:+/${S4_REMOTE_PATH}}" \
+        "$RCLONE_MOUNT_POINT" \
+        "--config=/dev/null" \
+        "--rc" "--rc-addr=$RC_ADDR" "--rc-no-auth" "--rc-enable-metrics" \
+        "--vfs-cache-mode=$VFS_CACHE_MODE" \
+        "--cache-dir=$VFS_CACHE_DIR" \
+        "--vfs-cache-max-size=$VFS_CACHE_MAX_SIZE" \
+        "--vfs-read-chunk-size=$VFS_READ_CHUNK_SIZE" \
+        "--vfs-read-chunk-size-limit=$VFS_READ_CHUNK_SIZE_LIMIT" \
+        "--dir-cache-time=$VFS_DIR_CACHE_TIME" \
+        "--poll-interval=0" \
+        "--buffer-size=$VFS_BUFFER_SIZE" \
+        "--vfs-read-ahead=$VFS_READ_AHEAD" \
+        "--allow-other" \
+        "--log-level=INFO"
+    if [ -n "$RCLONE_EXTRA_ARGS" ]; then
+        # shellcheck disable=SC2086
+        printf '%s\n' $RCLONE_EXTRA_ARGS
+    fi
+    return 0
+}
+
+build_mergerfs_args() {
+    printf '%s\n' \
+        "${LOCAL_LAYER_DIR}:${RCLONE_MOUNT_POINT}" \
+        "$MERGERFS_MOUNT_POINT" \
+        "-o" \
+        "allow_other,use_ino,fsname=mergerfs-plex,category.create=mfs,minfreespace=10G,moveonenospc=true,dropcacheonclose=true"
+    if [ -n "$MERGERFS_EXTRA_ARGS" ]; then
+        # shellcheck disable=SC2086
+        printf '%s\n' $MERGERFS_EXTRA_ARGS
+    fi
+    return 0
+}
+
+# --- Mount helpers ------------------------------------------------------------
+is_mounted() {
+    awk -v m="$1" '$2==m {f=1} END {exit f ? 0 : 1}' "$MOUNTS_FILE"
+}
+
+wait_for_mount() {
+    _path="$1"
+    _elapsed=0
+    while [ "$_elapsed" -lt "$MOUNT_TIMEOUT" ]; do
+        if is_mounted "$_path"; then
+            return 0
+        fi
+        _elapsed=$((_elapsed + 1))
+        sleep 1
+    done
+    return 1
+}
+
+# --- Lifecycle ----------------------------------------------------------------
+cleanup() {
+    log "Shutting down storage stack..."
+    [ -n "$MERGERFS_PID" ] && kill -TERM "$MERGERFS_PID" 2>/dev/null
+    [ -n "$RCLONE_PID" ] && kill -TERM "$RCLONE_PID" 2>/dev/null
+    wait 2>/dev/null || true
+    rm -f "$READY_FILE"
+    log "Storage stack stopped."
+}
+
+on_signal() {
+    SHUTDOWN=1
+}
+
+main() {
+    validate_config
+    configure_rclone_env
+
+    mkdir -p "$LOCAL_LAYER_DIR" "$VFS_CACHE_DIR" "$RCLONE_MOUNT_POINT" "$MERGERFS_MOUNT_POINT"
+    rm -f "$READY_FILE"
+
+    log "Starting rclone VFS mount of ${RCLONE_REMOTE_NAME}:${S4_MEDIA_BUCKET}${S4_REMOTE_PATH:+/${S4_REMOTE_PATH}} at ${RCLONE_MOUNT_POINT} (cache: ${VFS_CACHE_DIR}, mode: ${VFS_CACHE_MODE})..."
+    # shellcheck disable=SC2046
+    rclone $(build_rclone_args) &
+    RCLONE_PID=$!
+
+    if ! wait_for_mount "$RCLONE_MOUNT_POINT"; then
+        log "rclone mount did not appear at ${RCLONE_MOUNT_POINT} within ${MOUNT_TIMEOUT}s — dumping rclone output and exiting."
+        kill -TERM "$RCLONE_PID" 2>/dev/null
+        wait 2>/dev/null || true
+        exit 1
+    fi
+    log "rclone mount is ready."
+
+    log "Starting MergerFS unified layer (${LOCAL_LAYER_DIR}:${RCLONE_MOUNT_POINT} -> ${MERGERFS_MOUNT_POINT})..."
+    # shellcheck disable=SC2046
+    mergerfs $(build_mergerfs_args) &
+    MERGERFS_PID=$!
+
+    if ! wait_for_mount "$MERGERFS_MOUNT_POINT"; then
+        log "mergerfs mount did not appear at ${MERGERFS_MOUNT_POINT} within ${MOUNT_TIMEOUT}s — exiting."
+        kill -TERM "$RCLONE_PID" "$MERGERFS_PID" 2>/dev/null
+        wait 2>/dev/null || true
+        exit 1
+    fi
+
+    : > "$READY_FILE"
+    log "Storage stack is READY. Writes -> ${LOCAL_LAYER_DIR}; reads fall through to remote. Metrics: http://${RC_ADDR}/metrics"
+
+    trap on_signal TERM INT
+
+    # Supervise both children; sleep in an interruptible child so signals are not lost.
+    while [ "$SHUTDOWN" -eq 0 ] \
+        && kill -0 "$RCLONE_PID" 2>/dev/null \
+        && kill -0 "$MERGERFS_PID" 2>/dev/null; do
+        sleep 5 &
+        wait $! || true
+    done
+
+    if [ "$SHUTDOWN" -eq 1 ]; then
+        cleanup
+        exit 0
+    fi
+
+    # One of the children died unexpectedly: fail hard so the container restarts.
+    if kill -0 "$RCLONE_PID" 2>/dev/null; then
+        log "mergerfs (pid ${MERGERFS_PID}) exited unexpectedly — failing pod."
+    else
+        log "rclone (pid ${RCLONE_PID}) exited unexpectedly — failing pod."
+    fi
+    cleanup
+    exit 1
+}
+
+if [ "${ENTRYPOINT_TESTING:-0}" != "1" ]; then
+    main "$@"
+fi

@@ -1,0 +1,23 @@
+apiVersion: v2
+name: plexkubedev
+description: >-
+  Plex Media Server on Kubernetes with a privileged storage sidecar
+  (rclone VFS mount of a Mega S4 / S3-compatible bucket + MergerFS unified
+  layer) and an SSD-backed VFS cache. GPU transcoding is optional.
+type: application
+version: 0.1.0
+appVersion: "latest"
+kubeVersion: ">=1.25.0-0"
+home: https://github.com/sharmasecureservicesusa/repo-bflgsw
+sources:
+  - https://github.com/sharmasecureservicesusa/repo-bflgsw
+keywords:
+  - plex
+  - media
+  - streaming
+  - rclone
+  - mergerfs
+  - object-storage
+maintainers:
+  - name: sharmasecureservicesusa
+    url: https://github.com/sharmasecureservicesusa

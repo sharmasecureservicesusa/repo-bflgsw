@@ -1,0 +1,44 @@
+{{/*
+Single ConfigMap holding the wait-for-media script. The plex container uses
+it as its command; it waits for the storage sidecar's MergerFS mount to
+become visible and then execs the image entrypoint (/init).
+*/}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "plexkubedev.scriptsName" . }}
+  labels:
+    {{- include "plexkubedev.labels" . | nindent 4 }}
+data:
+  wait-for-media.sh: |
+    #!/bin/sh
+    set -eu
+
+    MEDIA_PATH="${PLEX_MEDIA_MOUNT_PATH:-/media}"
+    WAIT_TIMEOUT="${PLEX_MEDIA_WAIT_TIMEOUT:-300}"
+
+    log() { echo "[wait-for-media] $*"; }
+
+    log "Waiting up to ${WAIT_TIMEOUT}s for the merged media mount at '${MEDIA_PATH}'..."
+
+    if [ ! -d "${MEDIA_PATH}" ]; then
+        log "ERROR: media path '${MEDIA_PATH}' does not exist in this container."
+        exit 1
+    fi
+
+    elapsed=0
+    while true; do
+        if awk -v m="${MEDIA_PATH}" '$2==m { if (found == "") found = 1 } END { if (found == 1) exit 0; else exit 1 }' /proc/mounts; then
+            log "Merged media mount detected at '${MEDIA_PATH}'."
+            break
+        fi
+        if [ "${elapsed}" -ge "${WAIT_TIMEOUT}" ]; then
+            log "ERROR: timed out after ${WAIT_TIMEOUT}s waiting for '${MEDIA_PATH}' to be mounted."
+            exit 1
+        fi
+        sleep 1
+        elapsed=$((elapsed + 1))
+    done
+
+    log "Handing off to the Plex entrypoint (/init)."
+    exec /init
