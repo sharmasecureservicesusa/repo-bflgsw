@@ -22,3 +22,9 @@ tests:
       - matchRegex:
           path: data["wait-for-media.sh"]
           pattern: "PLEX_MEDIA_WAIT_TIMEOUT"
+      # Regression: a configured path with a trailing slash (PLEX_MEDIA_PATH
+      # like "/media/stream-media/") must be normalized before matching the
+      # slash-less mount point recorded in /proc/mounts.
+      - matchRegex:
+          path: data["wait-for-media.sh"]
+          pattern: 'MEDIA_PATH="\$\{MEDIA_PATH%/'

@@ -15,6 +15,12 @@ data:
     set -eu
 
     MEDIA_PATH="${PLEX_MEDIA_MOUNT_PATH:-/media}"
+    # Kubernetes records mount points in /proc/mounts without a trailing
+    # slash; normalize the configured path so the exact match below works
+    # (e.g. PLEX_MEDIA_PATH may be "/media/stream-media/").
+    while [ "${#MEDIA_PATH}" -gt 1 ] && [ "${MEDIA_PATH%/}" != "${MEDIA_PATH}" ]; do
+        MEDIA_PATH="${MEDIA_PATH%/}"
+    done
     WAIT_TIMEOUT="${PLEX_MEDIA_WAIT_TIMEOUT:-300}"
 
     log() { echo "[wait-for-media] $*"; }
