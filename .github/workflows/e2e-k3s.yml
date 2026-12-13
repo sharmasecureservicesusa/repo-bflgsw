@@ -123,7 +123,15 @@ jobs:
       - name: Install k3s
         run: |
           set -euo pipefail
+          # k3s's embedded containerd 2.x runs containers in a cloned mount
+          # namespace, so Bidirectional propagation cannot reach other pod
+          # containers (mountinfo shows shared:621 vs plex's master:1).
+          # --docker uses cri-dockerd with Docker in the HOST mount namespace,
+          # which is what shared mount propagation needs.
+          sudo mount --make-rshared /
+          findmnt -o TARGET,PROPAGATION /
           curl -sfL https://get.k3s.io | sudo sh -s - \
+            --docker \
             --write-kubeconfig-mode 644 \
             --disable traefik \
             --node-name plexkubedev-e2e
@@ -322,16 +330,20 @@ jobs:
             sh -c "awk -v m=\"${MEDIA_PATH%/}\" '\$2==m {print \$3}' /proc/mounts" | head -1)"
           echo "plex media mount filesystem: ${MOUNT_FS:-<none>}"
           if [ "${MOUNT_FS}" != "fuse.mergerfs" ]; then
-            echo "::warning::Merged mount did not propagate into plex (${MOUNT_FS:-none}); host requires a shared mount namespace for Bidirectional propagation."
+            echo "::error::Merged mount did not propagate into plex (${MOUNT_FS:-none}); the cluster runtime needs a shared mount namespace."
+            exit 1
           fi
           echo "--- merged media top level (storage sidecar):"
           kubectl exec "${POD}" -n "${NS}" -c storage -- ls -la /mnt/media | head -20
-          ENTRIES="$(kubectl exec "${POD}" -n "${NS}" -c storage -- \
+          ENTRIES_STORAGE="$(kubectl exec "${POD}" -n "${NS}" -c storage -- \
             sh -c "ls -A /mnt/media | head -1")"
-          if [ -z "${ENTRIES}" ]; then
-            echo "::error::Merged media view is empty in the storage sidecar."
+          ENTRIES_PLEX="$(kubectl exec "${POD}" -n "${NS}" -c plex -- \
+            sh -c "ls -A '${MEDIA_PATH}' | head -1")"
+          if [ -z "${ENTRIES_STORAGE}" ] || [ -z "${ENTRIES_PLEX}" ]; then
+            echo "::error::Merged media is empty in storage or plex (storage=${ENTRIES_STORAGE:-empty}, plex=${ENTRIES_PLEX:-empty})."
             exit 1
           fi
+          echo "Plex sees the merged media: ${ENTRIES_PLEX}"
 
       - name: Verify Plex /identity via localhost
         run: |
