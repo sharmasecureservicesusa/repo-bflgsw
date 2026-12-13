@@ -22,6 +22,9 @@ data:
         MEDIA_PATH="${MEDIA_PATH%/}"
     done
     WAIT_TIMEOUT="${PLEX_MEDIA_WAIT_TIMEOUT:-300}"
+    # Clusters whose runtime provides a shared mount namespace can require
+    # the propagated FUSE mount; a plain emptyDir bind (ext4) must not pass.
+    REQUIRED_FS="{{ .Values.plex.requireMergerfsMount | ternary "fuse.mergerfs" "" }}"
 
     log() { echo "[wait-for-media] $*"; }
 
@@ -34,8 +37,9 @@ data:
 
     elapsed=0
     while true; do
-        if awk -v m="${MEDIA_PATH}" '$2==m { if (found == "") found = 1 } END { if (found == 1) exit 0; else exit 1 }' /proc/mounts; then
-            log "Merged media mount detected at '${MEDIA_PATH}'."
+        if awk -v m="${MEDIA_PATH}" -v fs="${REQUIRED_FS}" \
+            '$2==m && (fs=="" || $3==fs) { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts; then
+            log "Merged media mount detected at '${MEDIA_PATH}' (required fs: ${REQUIRED_FS:-any})."
             break
         fi
         if [ "${elapsed}" -ge "${WAIT_TIMEOUT}" ]; then

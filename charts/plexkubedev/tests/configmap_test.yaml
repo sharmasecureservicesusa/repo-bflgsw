@@ -28,3 +28,16 @@ tests:
       - matchRegex:
           path: data["wait-for-media.sh"]
           pattern: 'MEDIA_PATH="\$\{MEDIA_PATH%/'
+      - matchRegex:
+          path: data["wait-for-media.sh"]
+          pattern: 'REQUIRED_FS=""'
+  - it: can require the propagated mergerfs mount
+    set:
+      plex.requireMergerfsMount: true
+    asserts:
+      - matchRegex:
+          path: data["wait-for-media.sh"]
+          pattern: 'REQUIRED_FS="fuse.mergerfs"'
+      - matchRegex:
+          path: data["wait-for-media.sh"]
+          pattern: '\$3==fs'

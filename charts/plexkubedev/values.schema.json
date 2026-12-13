@@ -35,6 +35,7 @@
         },
         "mediaMountPath": { "type": "string", "pattern": "^/" },
         "mediaWaitTimeout": { "type": "integer", "minimum": 1 },
+        "requireMergerfsMount": { "type": "boolean" },
         "claim": { "type": "string" },
         "timezone": { "type": "string" },
         "extraEnv": {

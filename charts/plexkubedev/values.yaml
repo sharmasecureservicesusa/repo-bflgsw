@@ -46,6 +46,12 @@ plex:
   ## mount to become visible before failing.
   mediaWaitTimeout: 300
 
+  ## Require the media mount to actually be the propagated fuse.mergerfs mount.
+  ## Enable on clusters where the container runtime provides a shared mount
+  ## namespace for Bidirectional propagation; otherwise a plain emptyDir bind
+  ## (ext4) would silently pass and Plex would see an empty media directory.
+  requireMergerfsMount: false
+
   ## Plex Claim token from https://plex.tv/claim — zero-touch claim on first
   ## boot. Leave empty to claim manually via the web UI.
   claim: ""
