@@ -276,6 +276,22 @@ tests:
             name: config
             emptyDir: {}
 
+  - it: uses a host-mounted media volume for the dedicated daemon pattern
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    set:
+      media.hostPath: /srv/plex-media
+    asserts:
+      - equal:
+          path: spec.template.spec.volumes[0]
+          value:
+            name: media
+            hostPath:
+              path: /srv/plex-media
+              type: Directory
+
   - it: adds imagePullSecrets to the pod spec when configured
     documentSelector:
       path: kind

@@ -76,3 +76,17 @@ Plex Media Server has been deployed as release "{{ .Release.Name }}".
 
    If media never appears, check the storage sidecar logs (rclone/mount
    errors) and the S4 credentials described above.
+{{- if not .Values.media.hostPath }}
+
+   The storage sidecar publishes its mergerfs mount with Bidirectional
+   propagation; the node's container runtime must have a SHARED mount
+   namespace for that mount to reach the plex/control containers. If it
+   does not (e.g. containerd 2.x cloning per-container mount trees), run
+   rclone + mergerfs as a node-level daemon and set media.hostPath to the
+   resulting mount so the bind works without propagation:
+     helm upgrade --install plex <chart> --set media.hostPath=/srv/plex-media
+{{- else }}
+
+   media.hostPath={{ .Values.media.hostPath }}: media is bound from a
+   node-level mount (dedicated daemon pattern); no propagation needed.
+{{- end }}

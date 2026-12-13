@@ -123,15 +123,7 @@ jobs:
       - name: Install k3s
         run: |
           set -euo pipefail
-          # k3s's embedded containerd 2.x runs containers in a cloned mount
-          # namespace, so Bidirectional propagation cannot reach other pod
-          # containers (mountinfo shows shared:621 vs plex's master:1).
-          # --docker uses cri-dockerd with Docker in the HOST mount namespace,
-          # which is what shared mount propagation needs.
-          sudo mount --make-rshared /
-          findmnt -o TARGET,PROPAGATION /
           curl -sfL https://get.k3s.io | sudo sh -s - \
-            --docker \
             --write-kubeconfig-mode 644 \
             --disable traefik \
             --node-name plexkubedev-e2e
@@ -190,6 +182,47 @@ jobs:
             --from-literal=S4_MEDIA_BUCKET="${S4_MEDIA_BUCKET}" \
             --dry-run=client -o yaml | kubectl apply -f -
 
+      # Dedicated daemon pattern on the node: rclone VFS (Mega S4) merged with
+      # a local write layer, published as a host mount. media.hostPath binds
+      # that mount into plex/control — no container-runtime propagation needed.
+      - name: Mount merged media on the k3s node (dedicated daemon)
+        env:
+          S4_ACCESS_KEY: ${{ secrets.S4_ACCESS_KEY }}
+          S4_SECRET_KEY: ${{ secrets.S4_SECRET_KEY }}
+          S4_ENDPOINT_URL: ${{ secrets.S4_ENDPOINT_URL }}
+          S4_MEDIA_BUCKET: ${{ secrets.S4_MEDIA_BUCKET }}
+        run: |
+          set -euo pipefail
+          cat > /tmp/e2e-rclone.conf <<EOF
+          [s4]
+          type = s3
+          provider = Other
+          endpoint = ${S4_ENDPOINT_URL}
+          access_key_id = ${S4_ACCESS_KEY}
+          secret_access_key = ${S4_SECRET_KEY}
+          EOF
+          sudo install -m 600 /tmp/e2e-rclone.conf /etc/plexkubedev-e2e-rclone.conf
+          rm -f /tmp/e2e-rclone.conf
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mergerfs fuse3
+          sudo mkdir -p /srv/plex-media /srv/plex-s4 /srv/plex-cache/vfs /srv/plex-cache/local
+          sudo modprobe fuse || true
+          sudo rclone mount "s4:${S4_MEDIA_BUCKET}" /srv/plex-s4 \
+            --config=/etc/plexkubedev-e2e-rclone.conf \
+            --vfs-cache-mode=full --cache-dir=/srv/plex-cache/vfs \
+            --vfs-cache-max-size=30G --allow-other --daemon
+          for i in $(seq 1 30); do mountpoint -q /srv/plex-s4 && break; sleep 2; done
+          mountpoint -q /srv/plex-s4 || { echo "::error::rclone S4 mount failed"; exit 1; }
+          sudo nohup mergerfs -f /srv/plex-cache/local:/srv/plex-s4 /srv/plex-media \
+            -o allow_other,use_ino,fsname=mergerfs-host,category.create=mfs \
+            >/tmp/mergerfs-host.log 2>&1 &
+          disown $! || true
+          for i in $(seq 1 30); do mountpoint -q /srv/plex-media && break; sleep 2; done
+          mountpoint -q /srv/plex-media || { echo "::error::host mergerfs mount failed"; tail -30 /tmp/mergerfs-host.log; exit 1; }
+          echo "Host merged media mount ready:"
+          ls -la /srv/plex-media | head -20
+
       - name: Log Helm in to GHCR (ghcr chart source)
         if: env.CHART_SOURCE == 'ghcr'
         env:
@@ -225,6 +258,7 @@ jobs:
             --set "imagePullSecrets[0].name=ghcr-regcred"
             --set "s4.existingSecret=plex-s4"
             --set "plex.mediaMountPath=${MEDIA_PATH}"
+            --set "media.hostPath=/srv/plex-media"
             --set "storage.image.tag=${IMAGE_TAG}"
             --set "teldrive.enabled=true"
             --set "teldrive.image.tag=teldrive-sha-${SHORT_SHA}"

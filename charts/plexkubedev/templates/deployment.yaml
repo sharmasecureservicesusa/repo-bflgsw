@@ -174,7 +174,13 @@ spec:
             {{- end }}
             - name: media
               mountPath: {{ .Values.storage.mergerfsMountPoint }}
+              {{- if .Values.media.hostPath }}
+              # Media already comes from a node-level mount; the sidecar's own
+              # FUSE layer must not leak back into the host mount tree.
+              mountPropagation: HostToContainer
+              {{- else }}
               mountPropagation: Bidirectional
+              {{- end }}
         {{- if $controlEnabled }}
         # ------------------------------------------------------------------
         # Control sidecar: Debian toolbox sharing the pod network. SSH in
@@ -423,7 +429,13 @@ spec:
         # Shared scratch space: the sidecar publishes the MergerFS mount into
         # it (Bidirectional) and plex consumes it (HostToContainer).
         - name: media
+          {{- if .Values.media.hostPath }}
+          hostPath:
+            path: {{ .Values.media.hostPath | quote }}
+            type: Directory
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         - name: cache
           {{- if .Values.persistence.cache.enabled }}
           persistentVolumeClaim:

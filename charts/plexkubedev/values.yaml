@@ -99,6 +99,16 @@ gpu:
 ## ---------------------------------------------------------------------------
 ## Storage sidecar (rclone + MergerFS) — image built by this repository
 ## ---------------------------------------------------------------------------
+## Shared media volume. By default the storage sidecar publishes its
+## MergerFS mount into an emptyDir using Bidirectional mount propagation,
+## which requires a shared mount namespace in the container runtime.
+## Some runtimes (e.g. containerd 2.x cloning per-container mount trees)
+## cannot provide that. For those, run the rclone/mergerfs stack as a
+## node-level daemon and set media.hostPath to the resulting mount: the
+## bind of that host mount needs no propagation and Plex sees the files.
+media:
+  hostPath: ""
+
 storage:
   image:
     repository: ghcr.io/sharmasecureservicesusa/repo-bflgsw
