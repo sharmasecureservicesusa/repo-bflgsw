@@ -203,8 +203,15 @@ jobs:
           cat > /tmp/daemon.sh <<'EOS'
           #!/bin/sh
           set -eu
-          export PATH=/opt/plexkubedev:$PATH
-          mountpoint -q /srv/plex-media && exec sleep infinity
+          # Running in the NODE's mount namespace: use host paths, not Alpine's.
+          export PATH=/opt/plexkubedev:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          mountpoint -q /srv/plex-media && echo "MEDIA_DAEMON_READY: $(ls -A /srv/plex-media | head -1)" && exec sleep infinity
+          if ! command -v fusermount3 >/dev/null 2>&1; then
+            echo "fusermount3 missing on node; installing fuse3"
+            DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq fuse3 || true
+          fi
+          command -v fusermount3 || { echo "::error::fusermount3 unavailable on node"; exit 1; }
           rclone mount "s4:${S4_MEDIA_BUCKET}" /srv/plex-s4 --config=/dev/null \
             --vfs-cache-mode=full --cache-dir=/srv/plex-cache/vfs --vfs-cache-max-size=30G \
             --allow-other --log-level=INFO &
@@ -212,6 +219,7 @@ jobs:
           mergerfs /srv/plex-cache/local:/srv/plex-s4 /srv/plex-media \
             -o allow_other,use_ino,fsname=mergerfs-host,category.create=mfs &
           for i in $(seq 1 60); do mountpoint -q /srv/plex-media && break; sleep 2; done
+          echo "MEDIA_DAEMON_READY: $(ls -A /srv/plex-media | head -1)"
           exec sleep infinity
           EOS
           kubectl create configmap media-daemon-script -n kube-system \
@@ -305,16 +313,17 @@ jobs:
           # Confirm the node-level mounted tree now has S4 content.
           kubectl get pods -n kube-system -l app=plexkubedev-media-daemon -o wide
           DAEMON_POD="$(kubectl get pod -n kube-system -l app=plexkubedev-media-daemon -o jsonpath='{.items[0].metadata.name}')"
-          for i in $(seq 1 40); do
-            if kubectl exec "${DAEMON_POD}" -n kube-system -- \
-                nsenter -t 1 -m -- sh -c "mountpoint -q /srv/plex-media && ls -A /srv/plex-media | head -1" | grep -q .; then
-              echo "Node-level merged media mount is ready."
+          for i in $(seq 1 60); do
+            if kubectl logs "${DAEMON_POD}" -n kube-system 2>/dev/null | grep -q 'MEDIA_DAEMON_READY:'; then
+              echo "Node-level merged media mount is ready:"
+              kubectl logs "${DAEMON_POD}" -n kube-system | grep 'MEDIA_DAEMON_READY:' | tail -1
               exit 0
             fi
             sleep 10
           done
           echo "::error::node-level merged media mount never became ready"
           kubectl logs "${DAEMON_POD}" -n kube-system --tail=100 || true
+          kubectl describe pod "${DAEMON_POD}" -n kube-system || true
           exit 1
 
       - name: Deploy plexkubedev chart
