@@ -119,11 +119,24 @@ jobs:
       - name: Fetch kubeconfig and check nodes
         run: |
           set -euo pipefail
+          RAW="${RUNNER_TEMP}/doks-kubeconfig.raw"
+          CFG="${RUNNER_TEMP}/doks-kubeconfig"
           curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" \
-            "https://api.digitalocean.com/v2/kubernetes/clusters/${CLUSTER_ID}/kubeconfig" \
-            > "${RUNNER_TEMP}/doks-kubeconfig"
-          chmod 600 "${RUNNER_TEMP}/doks-kubeconfig"
-          echo "KUBECONFIG=${RUNNER_TEMP}/doks-kubeconfig" >> "$GITHUB_ENV"
+            "https://api.digitalocean.com/v2/kubernetes/clusters/${CLUSTER_ID}/kubeconfig?expiry_seconds=3600" \
+            > "${RAW}"
+          if [ "$(head -c 1 "${RAW}")" = "{" ]; then
+            jq -r '.kubeconfig_yaml // .kubeconfig // empty' "${RAW}" > "${CFG}"
+          else
+            cp "${RAW}" "${CFG}"
+          fi
+          if ! grep -q '^contexts:' "${CFG}"; then
+            echo "API kubeconfig unusable; using doctl kubeconfig show"
+            doctl kubernetes cluster kubeconfig show "${CLUSTER_NAME}" > "${CFG}"
+          fi
+          chmod 600 "${CFG}"
+          echo "KUBECONFIG=${CFG}" >> "$GITHUB_ENV"
+          echo "Kubeconfig structure (values redacted):"
+          sed -E 's/(:[[:space:]]*).*/\1<redacted>/' "${CFG}" | head -25
           kubectl config get-contexts
           kubectl get nodes -o wide
 
@@ -391,11 +404,23 @@ jobs:
             DOCTL_URL="$(curl -fsSL https://api.github.com/repos/digitalocean/doctl/releases/latest \
               | jq -r '.assets[] | select(.name | test("linux-amd64.tar.gz$")) | .browser_download_url' | head -1)"
             curl -fsSL "${DOCTL_URL}" | sudo tar -xz -C /usr/local/bin doctl || true
+            CFG="${RUNNER_TEMP}/doks-kubeconfig"
+            RAW="${RUNNER_TEMP}/doks-kubeconfig.raw"
             if curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" \
-                "${API}/kubernetes/clusters/${ID}/kubeconfig" \
-                > "${RUNNER_TEMP}/doks-kubeconfig" 2>/dev/null; then
-              chmod 600 "${RUNNER_TEMP}/doks-kubeconfig"
-              export KUBECONFIG="${RUNNER_TEMP}/doks-kubeconfig"
+                "${API}/kubernetes/clusters/${ID}/kubeconfig?expiry_seconds=3600" \
+                > "${RAW}" 2>/dev/null; then
+              if [ "$(head -c 1 "${RAW}")" = "{" ]; then
+                jq -r '.kubeconfig_yaml // .kubeconfig // empty' "${RAW}" > "${CFG}"
+              else
+                cp "${RAW}" "${CFG}"
+              fi
+              if ! grep -q '^contexts:' "${CFG}"; then
+                doctl kubernetes cluster kubeconfig show "${CLUSTER_NAME}" > "${CFG}" 2>/dev/null || true
+              fi
+            fi
+            if [ -s "${CFG}" ] && grep -q '^contexts:' "${CFG}"; then
+              chmod 600 "${CFG}"
+              export KUBECONFIG="${CFG}"
               # Delete PVCs first so DO's CSI removes the billable block volumes.
               kubectl delete pvc -A --all --wait=false 2>/dev/null || true
               kubectl delete namespace "${NS}" --wait=false 2>/dev/null || true
