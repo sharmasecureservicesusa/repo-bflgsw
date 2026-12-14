@@ -134,6 +134,7 @@ jobs:
             doctl kubernetes cluster kubeconfig show "${CLUSTER_NAME}" > "${CFG}"
           fi
           chmod 600 "${CFG}"
+          export KUBECONFIG="${CFG}"
           echo "KUBECONFIG=${CFG}" >> "$GITHUB_ENV"
           echo "Kubeconfig structure (values redacted):"
           sed -E 's/(:[[:space:]]*).*/\1<redacted>/' "${CFG}" | head -25
