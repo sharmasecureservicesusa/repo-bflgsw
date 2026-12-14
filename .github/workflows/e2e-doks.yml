@@ -1,0 +1,418 @@
+name: E2E Stage 6 - DigitalOcean K8s
+
+# Full Plex verification on a real managed Kubernetes cluster:
+#   1. Create a small DOKS cluster with the org-attached DOCTL_API_KEY secret.
+#   2. Deploy the published OCI chart (all sidecars).
+#   3. Verify mounts, Plex over Tailscale and real media streaming from the
+#      Debian host.
+#   4. Delete the cluster (and its PVC-backed volumes) unconditionally in a
+#      separate job so a failed/timed-out test never leaves billable resources.
+
+on:
+  workflow_dispatch:
+    inputs:
+      chart_version:
+        description: 'OCI chart version (empty = latest)'
+        required: false
+        default: ''
+      region:
+        description: 'DOKS region slug (empty = first available)'
+        required: false
+        default: ''
+      k8s_version:
+        description: 'DOKS version slug (empty = newest available)'
+        required: false
+        default: ''
+      node_size:
+        description: 'Node size slug (empty = smallest available)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: e2e-doks
+  cancel-in-progress: false
+
+env:
+  CLUSTER_NAME: plexkubedev-e2e-${{ github.run_id }}
+  CHART_VERSION: ${{ inputs.chart_version }}
+  REGION_INPUT: ${{ inputs.region }}
+  VERSION_INPUT: ${{ inputs.k8s_version }}
+  SIZE_INPUT: ${{ inputs.node_size }}
+  DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DOCTL_API_KEY }}
+  DO_TOKEN: ${{ secrets.DOCTL_API_KEY }}
+  TS_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+  TS_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+  TS_AUTHKEY: ${{ secrets.TAILSCALE_SETUP_AUTH_KEY }}
+  MEDIA_PATH: ${{ vars.PLEX_MEDIA_PATH || '/media' }}
+  NS: plex
+  RELEASE: plex
+
+jobs:
+  test:
+    name: DOKS end-to-end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    outputs:
+      cluster_id: ${{ steps.create.outputs.cluster_id }}
+    steps:
+      - name: Install doctl and Helm
+        run: |
+          set -euo pipefail
+          DOCTL_URL="$(curl -fsSL https://api.github.com/repos/digitalocean/doctl/releases/latest \
+            | jq -r '.assets[] | select(.name | test("linux-amd64.tar.gz$")) | .browser_download_url' | head -1)"
+          echo "doctl asset: ${DOCTL_URL}"
+          curl -fsSL "${DOCTL_URL}" | sudo tar -xz -C /usr/local/bin doctl
+          doctl version
+
+      - name: Set up Helm
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
+        with:
+          version: v3.19.0
+
+      - name: Create DOKS cluster
+        id: create
+        run: |
+          set -euo pipefail
+          API="https://api.digitalocean.com/v2"
+          OPTIONS="$(curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" "${API}/kubernetes/options")"
+          REGION="${REGION_INPUT:-$(echo "${OPTIONS}" | jq -r '.options.regions[0].slug // "nyc3"')}"
+          VERSION="${VERSION_INPUT:-$(echo "${OPTIONS}" | jq -r '.options.versions[0].slug // empty')}"
+          SIZE="${SIZE_INPUT:-$(echo "${OPTIONS}" | jq -r '.options.sizes | sort_by(.vcpus, .memory) | .[0].slug // "s-2vcpu-2gb"')}"
+          echo "DOKS config: region=${REGION} version=${VERSION:-<default>} size=${SIZE}"
+          BODY="$(jq -n --arg name "${CLUSTER_NAME}" --arg region "${REGION}" --arg size "${SIZE}" \
+            --arg version "${VERSION}" \
+            '{name:$name, region:$region, node_pools:[{name:"workers", size:$size, count:1}], tags:["plexkubedev-e2e"]} + (if $version != "" then {version:$version} else {} end)')"
+          curl -fsS -X POST -H "Authorization: Bearer ${DO_TOKEN}" \
+            -H "Content-Type: application/json" -d "${BODY}" \
+            "${API}/kubernetes/clusters" > /tmp/cluster.json
+          CLUSTER_ID="$(jq -r '.kubernetes_cluster.id' /tmp/cluster.json)"
+          if [ -z "${CLUSTER_ID}" ] || [ "${CLUSTER_ID}" = "null" ]; then
+            echo "::error::DOKS cluster creation did not return an id"
+            exit 1
+          fi
+          echo "cluster_id=${CLUSTER_ID}" >> "$GITHUB_OUTPUT"
+          echo "CLUSTER_ID=${CLUSTER_ID}" >> "$GITHUB_ENV"
+          echo "Created DOKS cluster ${CLUSTER_NAME} (${CLUSTER_ID})"
+
+      - name: Wait for DOKS cluster to be running
+        run: |
+          set -euo pipefail
+          API="https://api.digitalocean.com/v2"
+          for i in $(seq 1 60); do
+            STATE="$(curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" \
+              "${API}/kubernetes/clusters/${CLUSTER_ID}" | jq -r '.kubernetes_cluster.status.state')"
+            echo "DOKS state (${i}/60): ${STATE}"
+            if [ "${STATE}" = "running" ]; then exit 0; fi
+            if [ "${STATE}" = "error" ]; then
+              echo "::error::DOKS cluster entered error state"
+              exit 1
+            fi
+            sleep 20
+          done
+          echo "::error::DOKS cluster did not become running in 20 minutes"
+          exit 1
+
+      - name: Fetch kubeconfig and check nodes
+        run: |
+          set -euo pipefail
+          curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" \
+            "https://api.digitalocean.com/v2/kubernetes/clusters/${CLUSTER_ID}/kubeconfig" \
+            > "${RUNNER_TEMP}/doks-kubeconfig"
+          chmod 600 "${RUNNER_TEMP}/doks-kubeconfig"
+          echo "KUBECONFIG=${RUNNER_TEMP}/doks-kubeconfig" >> "$GITHUB_ENV"
+          kubectl config get-contexts
+          kubectl get nodes -o wide
+
+      - name: Connect runner to Tailscale (OAuth)
+        id: ts_oauth
+        continue-on-error: true
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with:
+          oauth-client-id: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+          tags: tag:ci
+
+      - name: Connect runner to Tailscale (authkey fallback)
+        if: steps.ts_oauth.outcome == 'failure' || env.TS_OAUTH_CLIENT_ID == ''
+        env:
+          TS_AUTHKEY_VALUE: ${{ secrets.TAILSCALE_SETUP_AUTH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TS_AUTHKEY_VALUE}" ]; then
+            echo "::error::OAuth failed and TAILSCALE_SETUP_AUTH_KEY is not set."
+            exit 1
+          fi
+          if ! command -v tailscale >/dev/null 2>&1; then
+            curl -fsSL https://tailscale.com/install.sh | sh
+          fi
+          sudo tailscale up --authkey="${TS_AUTHKEY_VALUE}" \
+            --hostname="plexkubedev-doks-${GITHUB_RUN_ID}" --accept-dns=false
+
+      - name: Verify Tailscale connectivity
+        run: |
+          tailscale status | head -40
+          TS_IP_VALUE="$(tailscale ip -4)"
+          echo "Tailscale IPv4: ${TS_IP_VALUE}"
+          echo "TS_IP=${TS_IP_VALUE}" >> "$GITHUB_ENV"
+
+      - name: Prepare namespace and secrets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          S4_ACCESS_KEY: ${{ secrets.S4_ACCESS_KEY }}
+          S4_SECRET_KEY: ${{ secrets.S4_SECRET_KEY }}
+          S4_ENDPOINT_URL: ${{ secrets.S4_ENDPOINT_URL }}
+          S4_MEDIA_BUCKET: ${{ secrets.S4_MEDIA_BUCKET }}
+        run: |
+          set -euo pipefail
+          kubectl create namespace "${NS}" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret docker-registry ghcr-regcred -n "${NS}" \
+            --docker-server=ghcr.io --docker-username="${GITHUB_ACTOR}" \
+            --docker-password="${GH_TOKEN}" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic plex-s4 -n "${NS}" \
+            --from-literal=S4_ACCESS_KEY="${S4_ACCESS_KEY}" \
+            --from-literal=S4_SECRET_KEY="${S4_SECRET_KEY}" \
+            --from-literal=S4_ENDPOINT_URL="${S4_ENDPOINT_URL}" \
+            --from-literal=S4_MEDIA_BUCKET="${S4_MEDIA_BUCKET}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Deploy plexkubedev chart
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          set -euo pipefail
+          REPO_LC="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          CHART_REF="oci://ghcr.io/${REPO_LC}/plexkubedev"
+          printenv GH_TOKEN | helm registry login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          CHART_VERSION="${{ inputs.chart_version }}"
+          if [ -z "${CHART_VERSION}" ]; then
+            curl -fsSL -o /tmp/chart.yaml -H "Authorization: Bearer ${GH_TOKEN}" \
+              "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/charts/plexkubedev/Chart.yaml"
+            CHART_BASE="$(awk '/^version:/ {print $2; exit}' /tmp/chart.yaml)"
+            CHART_VERSION="${CHART_BASE}-sha-${GITHUB_SHA::7}"
+          fi
+          case "${CHART_VERSION}" in
+            *-sha-*) SHORT_SHA="${CHART_VERSION##*-sha-}" ;;
+            *) SHORT_SHA="${GITHUB_SHA::7}" ;;
+          esac
+          echo "Deploying ${CHART_REF} ${CHART_VERSION} (images sha-${SHORT_SHA})"
+          helm upgrade --install "${RELEASE}" "${CHART_REF}" \
+            --namespace "${NS}" --create-namespace --version "${CHART_VERSION}" \
+            --wait --timeout 20m \
+            --set "imagePullSecrets[0].name=ghcr-regcred" \
+            --set "s4.existingSecret=plex-s4" \
+            --set "plex.mediaMountPath=${MEDIA_PATH}" \
+            --set "storage.image.tag=sha-${SHORT_SHA}" \
+            --set "teldrive.enabled=true" \
+            --set "teldrive.image.tag=teldrive-sha-${SHORT_SHA}" \
+            --set "teldrive.appId=${TELEGRAM_APP_ID}" \
+            --set "teldrive.appHash=${TELEGRAM_API_HASH}" \
+            --set "control.enabled=true" \
+            --set "control.image.tag=control-sha-${SHORT_SHA}" \
+            --set "control.tailscale.oauthClientId=${TS_OAUTH_CLIENT_ID}" \
+            --set "control.tailscale.oauthClientSecret=${TS_OAUTH_CLIENT_SECRET}" \
+            --set "control.tailscale.authkey=${TS_AUTHKEY}"
+
+      - name: Helm test and control sidecar
+        run: |
+          set -euo pipefail
+          helm test "${RELEASE}" -n "${NS}"
+          POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
+            -o jsonpath='{.items[0].metadata.name}')"
+          SSHD_OK=0
+          for i in $(seq 1 12); do
+            if kubectl exec "${POD}" -n "${NS}" -c control -- pgrep -x sshd >/dev/null 2>&1; then
+              SSHD_OK=1; break
+            fi
+            sleep 5
+          done
+          [ "${SSHD_OK}" -eq 1 ] || { echo "::error::control sshd did not start"; exit 1; }
+          kubectl exec "${POD}" -n "${NS}" -c control -- rclone listremotes
+          echo "Control sidecar ready."
+
+      - name: Verify media mount in Plex
+        run: |
+          set -euo pipefail
+          POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
+            -o jsonpath='{.items[0].metadata.name}')"
+          MOUNT_FS="$(kubectl exec "${POD}" -n "${NS}" -c plex -- \
+            sh -c "awk -v m=\"${MEDIA_PATH%/}\" '\$2==m {print \$3}' /proc/mounts" | head -1)"
+          echo "plex media mount filesystem: ${MOUNT_FS:-<none>}"
+          echo "--- storage view:"
+          kubectl exec "${POD}" -n "${NS}" -c storage -- ls -la /mnt/media | head -20
+          echo "--- plex view:"
+          kubectl exec "${POD}" -n "${NS}" -c plex -- ls -la "${MEDIA_PATH}" | head -20
+          ENTRIES="$(kubectl exec "${POD}" -n "${NS}" -c plex -- \
+            sh -c "ls -A '${MEDIA_PATH}' | head -1")"
+          if [ "${MOUNT_FS}" != "fuse.mergerfs" ] || [ -z "${ENTRIES}" ]; then
+            echo "::error::Merged media not visible in Plex (fs=${MOUNT_FS:-none}, entries=${ENTRIES:-empty})."
+            exit 1
+          fi
+          echo "Plex sees the merged media: ${ENTRIES}"
+
+      - name: Expose Plex on the Tailscale IP
+        run: |
+          set -euo pipefail
+          kubectl port-forward "svc/${RELEASE}-plexkubedev" \
+            --address "${TS_IP:?}" 32400:32400 -n "${NS}" >/tmp/pf-plex.log 2>&1 &
+          disown $!
+          for i in $(seq 1 30); do
+            if curl -fsS -m 5 "http://${TS_IP}:32400/identity"; then
+              echo; echo "Identity endpoint OK via Tailscale."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Plex identity unreachable via Tailscale IP"
+          cat /tmp/pf-plex.log || true
+          exit 1
+
+      - name: Stream media from the Debian host over Tailscale
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          DEBIAN_HOST: 43.173.97.135
+          DEBIAN_USERS: root debian admin ubuntu
+        run: |
+          set -euo pipefail
+          if [ -z "${SSH_PRIVATE_KEY:-}" ]; then
+            echo "::error::SSH_PRIVATE_KEY secret is not visible to this repository."
+            exit 1
+          fi
+          KEYFILE="${RUNNER_TEMP}/debian_key"
+          install -m 600 /dev/null "${KEYFILE}"
+          printf '%s\n' "${SSH_PRIVATE_KEY}" | sed 's/\r$//' > "${KEYFILE}"
+          SSH_OPTS=(-i "${KEYFILE}" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+          SSH_USER=""
+          for u in ${DEBIAN_USERS}; do
+            if ssh "${SSH_OPTS[@]}" "${u}@${DEBIAN_HOST}" true 2>/dev/null; then SSH_USER="${u}"; break; fi
+          done
+          if [ -z "${SSH_USER}" ]; then
+            echo "::error::Could not SSH to ${DEBIAN_HOST}"
+            exit 1
+          fi
+          echo "SSH user on Debian host: ${SSH_USER}"
+          POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
+            -o jsonpath='{.items[0].metadata.name}')"
+          kubectl exec "${POD}" -n "${NS}" -c storage -- sh -c '
+            nohup rclone serve http --addr 127.0.0.1:18080 /mnt/media >/tmp/e2e-rclone-serve.log 2>&1 &
+            echo $! > /tmp/e2e-rclone-serve.pid
+            sleep 1
+          '
+          kubectl port-forward "pod/${POD}" --address "${TS_IP:?}" 18080:18080 \
+            -n "${NS}" >/tmp/pf-media.log 2>&1 &
+          disown $!
+          for i in $(seq 1 20); do
+            if curl -fsS -m 5 "http://${TS_IP}:18080/" -o /tmp/media-root.html; then
+              echo "rclone HTTP media server is up on the tailnet port."
+              break
+            fi
+            sleep 2
+          done
+          [ -f /tmp/media-root.html ] || { echo "::error::rclone HTTP media server did not start"; exit 1; }
+          RELPATH="$(timeout 120 kubectl exec "${POD}" -n "${NS}" -c storage -- sh -c \
+            "find /mnt/media -type f 2>/dev/null | head -1" | sed 's|^/mnt/media/||')"
+          if [ -z "${RELPATH}" ]; then
+            echo "::error::No media files visible on the merged media mount"
+            exit 1
+          fi
+          MEDIA_URI="$(python3 -c 'import sys, urllib.parse; print("/".join(urllib.parse.quote(s) for s in sys.argv[1].split("/")))' "${RELPATH}")"
+          echo "Streaming media file: ${RELPATH}"
+          cat > /tmp/r_stream.sh <<'EOF'
+          set -eu
+          if [ "$(id -u)" != "0" ]; then SUDO=sudo; else SUDO=""; fi
+          if ! command -v tailscale >/dev/null 2>&1; then
+            curl -fsSL https://tailscale.com/install.sh | $SUDO sh
+          fi
+          if ! tailscale status >/dev/null 2>&1; then
+            $SUDO tailscale up --authkey="${TS_AUTHKEY}" --hostname=plexkubedev-debian --accept-dns=false
+          fi
+          unset TS_AUTHKEY
+          echo "Debian tailnet IP: $(tailscale ip -4)"
+          tailscale ping --timeout 5s --c 3 "${TARGET}" || true
+          PLEX="http://${TARGET}:32400"
+          curl -fsS -m 10 "${PLEX}/identity"; echo
+          curl -fsS -m 15 -o /dev/null \
+            -w 'PLEX_WEB http=%{http_code} ttfb_s=%{time_starttransfer}\n' "${PLEX}/web"
+          URL="http://${TARGET}:18080/${MEDIA_URI}"
+          curl -fsS -m 300 -r 0-33554431 -o /tmp/media-stream.bin \
+            -w 'STREAM http=%{http_code} bytes=%{size_download} speed_Bps=%{speed_download} ttfb_s=%{time_starttransfer}\n' "${URL}"
+          echo "Header bytes: $(head -c 16 /tmp/media-stream.bin | od -An -tx1 | tr -d '\n')"
+          curl -fsS -m 300 -r 16777216-20971519 -o /dev/null \
+            -w 'SEEK http=%{http_code} bytes=%{size_download}\n' "${URL}" || echo "SEEK skipped (short file)"
+          rm -f /tmp/media-stream.bin
+          echo STREAM_DONE
+          EOF
+          ssh "${SSH_OPTS[@]}" "${SSH_USER}@${DEBIAN_HOST}" \
+            "env TS_AUTHKEY='${TS_AUTHKEY}' TARGET='${TS_IP}' MEDIA_URI='${MEDIA_URI}' bash -s" \
+            < /tmp/r_stream.sh 2>&1 | tee /tmp/stream.out
+          rm -f "${KEYFILE}"
+          grep -q STREAM_DONE /tmp/stream.out
+          BYTES="$(sed -n 's/^STREAM http=20[06] bytes=\([0-9]*\).*/\1/p' /tmp/stream.out | head -1)"
+          if [ -z "${BYTES}" ] || [ "${BYTES}" -lt 65536 ]; then
+            echo "::error::Debian host did not stream at least 64 KiB of media over Tailscale."
+            exit 1
+          fi
+          echo "PASS: Plex on DOKS functional over Tailscale; Debian streamed ${BYTES} bytes of S4 media."
+          {
+            echo "## DOKS Plex + streaming verification"
+            echo '```'
+            grep -E '^(Debian tailnet IP|PLEX_WEB|STREAM|SEEK|Header bytes|pong)' /tmp/stream.out || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Separate cleanup job below deletes the cluster even if this job fails,
+      # times out or is cancelled — the cluster id/name are job outputs/env.
+  cleanup:
+    name: Delete DOKS cluster (always)
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Remove PVC volumes and delete DOKS cluster
+        env:
+          CLUSTER_ID: ${{ needs.test.outputs.cluster_id }}
+        run: |
+          set -euo pipefail
+          API="https://api.digitalocean.com/v2"
+          ID="${CLUSTER_ID}"
+          if [ -z "${ID}" ]; then
+            ID="$(curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" "${API}/kubernetes/clusters?per_page=200" \
+              | jq -r --arg n "${CLUSTER_NAME}" '.kubernetes_clusters[]? | select(.name==$n) | .id' | head -1)"
+          fi
+          if [ -n "${ID}" ]; then
+            # Install doctl only for the exec-credential kubeconfig plugin.
+            DOCTL_URL="$(curl -fsSL https://api.github.com/repos/digitalocean/doctl/releases/latest \
+              | jq -r '.assets[] | select(.name | test("linux-amd64.tar.gz$")) | .browser_download_url' | head -1)"
+            curl -fsSL "${DOCTL_URL}" | sudo tar -xz -C /usr/local/bin doctl || true
+            if curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" \
+                "${API}/kubernetes/clusters/${ID}/kubeconfig" \
+                > "${RUNNER_TEMP}/doks-kubeconfig" 2>/dev/null; then
+              chmod 600 "${RUNNER_TEMP}/doks-kubeconfig"
+              export KUBECONFIG="${RUNNER_TEMP}/doks-kubeconfig"
+              # Delete PVCs first so DO's CSI removes the billable block volumes.
+              kubectl delete pvc -A --all --wait=false 2>/dev/null || true
+              kubectl delete namespace "${NS}" --wait=false 2>/dev/null || true
+              sleep 10
+            fi
+            curl -fsS -X DELETE -H "Authorization: Bearer ${DO_TOKEN}" \
+              "${API}/kubernetes/clusters/${ID}" || true
+            echo "Deletion requested for DOKS cluster ${CLUSTER_NAME} (${ID})."
+            for i in $(seq 1 15); do
+              if ! curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" \
+                  "${API}/kubernetes/clusters/${ID}" >/dev/null 2>&1; then
+                echo "Cluster is gone."
+                exit 0
+              fi
+              sleep 10
+            done
+            echo "::warning::Cluster deletion still in progress; check the DO control panel."
+          else
+            echo "No DOKS cluster id/name found; nothing to delete."
+          fi
