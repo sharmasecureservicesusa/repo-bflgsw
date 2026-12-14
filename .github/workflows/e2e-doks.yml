@@ -353,8 +353,8 @@ jobs:
             --wait --timeout 30m \
             --set "imagePullSecrets[0].name=ghcr-regcred" \
             --set "s4.existingSecret=plex-s4" \
-            --set "plex.mediaMountPath=${MEDIA_PATH}"
-            --set "media.hostPath=/srv/plex-media"
+            --set "plex.mediaMountPath=${MEDIA_PATH}" \
+            --set "media.hostPath=/srv/plex-media" \
             --set "storage.image.tag=sha-${SHORT_SHA}" \
             --set "teldrive.enabled=true" \
             --set "teldrive.image.tag=teldrive-sha-${SHORT_SHA}" \
