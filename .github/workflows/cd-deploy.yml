@@ -73,7 +73,10 @@ jobs:
 
       - name: Decode cluster kubeconfig
         env:
-          KUBE_CONFIG_DATA: ${{ secrets.KUBE_CONFIG_DATA }}
+          # A full kubeconfig may live in a repo/org secret or a variable.
+          # Prefer the dedicated GKE kubeconfig secret when present, since
+          # KUBE_CONFIG_DATA may hold only a fragment.
+          KUBE_CONFIG_DATA: ${{ vars.KUBE_CONFIG_DATA || secrets.GKE_KUBECONFIG_AUTO || secrets.KUBE_CONFIG_DATA }}
         run: |
           set -euo pipefail
           RAW="${RUNNER_TEMP}/kubeconfig.raw"
