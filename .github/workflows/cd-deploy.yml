@@ -37,6 +37,15 @@ on:
         description: 'Plex claim token (optional)'
         required: false
         default: ''
+      media_daemon:
+        description: 'Install node-level media daemon (needed when runtime mount propagation is unavailable)'
+        required: false
+        type: boolean
+        default: true
+      media_host_path:
+        description: 'Node-level merged media mount path (daemon mode)'
+        required: false
+        default: '/srv/plex-media'
 
 permissions:
   contents: read
@@ -52,7 +61,7 @@ jobs:
     if: vars.CD_ENABLED == 'true'
     runs-on: ubuntu-24.04
     environment: production
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       NS: ${{ inputs.namespace || 'plex' }}
       RELEASE: ${{ inputs.release_name || 'plex' }}
@@ -60,6 +69,8 @@ jobs:
       IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
       CHART_VERSION: ${{ inputs.chart_version }}
       PLEX_CLAIM: ${{ inputs.plex_claim }}
+      MEDIA_DAEMON: ${{ inputs.media_daemon }}
+      MEDIA_HOST_PATH: ${{ inputs.media_host_path || '/srv/plex-media' }}
     steps:
       - name: Gate - confirm input must be exactly "deploy"
         env:
@@ -141,6 +152,152 @@ jobs:
             --from-literal=S4_MEDIA_BUCKET="${S4_MEDIA_BUCKET}" \
             --dry-run=client -o yaml | kubectl apply -f -
 
+      # Managed clusters whose runtime clones container mount namespaces cannot
+      # propagate the sidecar's mergerfs (proved on hosted k3s and DOKS). Install
+      # the same dedicated daemon pattern validated by e2e-doks.yml.
+      - name: Install node-level media daemon
+        if: env.MEDIA_DAEMON == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          S4_ACCESS_KEY: ${{ secrets.S4_ACCESS_KEY }}
+          S4_SECRET_KEY: ${{ secrets.S4_SECRET_KEY }}
+          S4_ENDPOINT_URL: ${{ secrets.S4_ENDPOINT_URL }}
+          S4_MEDIA_BUCKET: ${{ secrets.S4_MEDIA_BUCKET }}
+        run: |
+          set -euo pipefail
+          DAEMON_SHORT_SHA="${GITHUB_SHA::7}"
+          case "${CHART_VERSION}" in *-sha-*) DAEMON_SHORT_SHA="${CHART_VERSION##*-sha-}" ;; esac
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:sha-${DAEMON_SHORT_SHA}"
+          echo "Daemon image: ${IMAGE}; media host path: ${MEDIA_HOST_PATH}"
+          cat > /tmp/daemon.sh <<'EOS'
+          #!/bin/sh
+          set -eu
+          export PATH=/opt/plexkubedev:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          MOUNT_PATH="${MEDIA_HOST_PATH:-/srv/plex-media}"
+          mountpoint -q "${MOUNT_PATH}" && echo "MEDIA_DAEMON_READY: $(ls -A "${MOUNT_PATH}" | head -1)" && exec sleep infinity
+          if ! command -v fusermount3 >/dev/null 2>&1; then
+            echo "fusermount3 missing on node; installing fuse3"
+            DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq fuse3 || true
+          fi
+          command -v fusermount3 || { echo "::error::fusermount3 unavailable on node"; exit 1; }
+          rclone mount "s4:${S4_MEDIA_BUCKET}" /srv/plexkubedev/s4 --config=/dev/null \
+            --vfs-cache-mode=full --cache-dir=/srv/plexkubedev/cache/vfs --vfs-cache-max-size=30G \
+            --allow-other --log-level=INFO &
+          for i in $(seq 1 60); do mountpoint -q /srv/plexkubedev/s4 && break; sleep 2; done
+          mergerfs /srv/plexkubedev/cache/local:/srv/plexkubedev/s4 "${MOUNT_PATH}" \
+            -o allow_other,use_ino,fsname=mergerfs-host,category.create=mfs &
+          for i in $(seq 1 60); do mountpoint -q "${MOUNT_PATH}" && break; sleep 2; done
+          echo "MEDIA_DAEMON_READY: $(ls -A "${MOUNT_PATH}" | head -1)"
+          exec sleep infinity
+          EOS
+          kubectl create configmap media-daemon-script -n kube-system \
+            --from-file=daemon.sh=/tmp/daemon.sh --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret docker-registry ghcr-regcred -n kube-system \
+            --docker-server=ghcr.io --docker-username="${GITHUB_ACTOR}" \
+            --docker-password="${GH_TOKEN}" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic plex-s4 -n kube-system \
+            --from-literal=S4_ACCESS_KEY="${S4_ACCESS_KEY}" \
+            --from-literal=S4_SECRET_KEY="${S4_SECRET_KEY}" \
+            --from-literal=S4_ENDPOINT_URL="${S4_ENDPOINT_URL}" \
+            --from-literal=S4_MEDIA_BUCKET="${S4_MEDIA_BUCKET}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          cat > /tmp/media-daemon.yaml <<'EOF'
+          apiVersion: apps/v1
+          kind: DaemonSet
+          metadata:
+            name: plexkubedev-media-daemon
+            namespace: kube-system
+          spec:
+            selector:
+              matchLabels:
+                app: plexkubedev-media-daemon
+            template:
+              metadata:
+                labels:
+                  app: plexkubedev-media-daemon
+              spec:
+                hostPID: true
+                tolerations:
+                  - operator: Exists
+                imagePullSecrets:
+                  - name: ghcr-regcred
+                containers:
+                  - name: daemon
+                    image: ghcr.io/example/placeholder:latest
+                    command: ["/bin/sh", "-c"]
+                    args:
+                      - |
+                        set -eu
+                        mkdir -p /host/opt/plexkubedev /host/srv/plexkubedev/s4 /host/srv/plexkubedev/cache/vfs /host/srv/plexkubedev/cache/local "/host${MEDIA_HOST_PATH}"
+                        cp /usr/local/bin/rclone /host/opt/plexkubedev/rclone
+                        cp /usr/local/bin/mergerfs /host/opt/plexkubedev/mergerfs
+                        cp /scripts/daemon.sh /host/opt/plexkubedev/daemon.sh
+                        chmod 0755 /host/opt/plexkubedev/daemon.sh
+                        exec nsenter -t 1 -m -- /opt/plexkubedev/daemon.sh
+                    securityContext:
+                      privileged: true
+                    env:
+                      - name: S4_MEDIA_BUCKET
+                        valueFrom:
+                          secretKeyRef:
+                            name: plex-s4
+                            key: S4_MEDIA_BUCKET
+                      - name: RCLONE_CONFIG_S4_TYPE
+                        value: s3
+                      - name: RCLONE_CONFIG_S4_PROVIDER
+                        value: Other
+                      - name: RCLONE_CONFIG_S4_ENDPOINT
+                        valueFrom:
+                          secretKeyRef:
+                            name: plex-s4
+                            key: S4_ENDPOINT_URL
+                      - name: RCLONE_CONFIG_S4_ACCESS_KEY_ID
+                        valueFrom:
+                          secretKeyRef:
+                            name: plex-s4
+                            key: S4_ACCESS_KEY
+                      - name: RCLONE_CONFIG_S4_SECRET_ACCESS_KEY
+                        valueFrom:
+                          secretKeyRef:
+                            name: plex-s4
+                            key: S4_SECRET_KEY
+                    volumeMounts:
+                      - name: host-root
+                        mountPath: /host
+                      - name: scripts
+                        mountPath: /scripts
+                        readOnly: true
+                volumes:
+                  - name: host-root
+                    hostPath:
+                      path: /
+                      type: Directory
+                  - name: scripts
+                    configMap:
+                      name: media-daemon-script
+                      defaultMode: 0755
+          EOF
+          kubectl apply -f /tmp/media-daemon.yaml
+          kubectl set image ds/plexkubedev-media-daemon -n kube-system daemon="${IMAGE}"
+          kubectl set env ds/plexkubedev-media-daemon -n kube-system \
+            MEDIA_HOST_PATH="${MEDIA_HOST_PATH}"
+          kubectl rollout status ds/plexkubedev-media-daemon -n kube-system --timeout=10m
+          DAEMON_POD="$(kubectl get pod -n kube-system -l app=plexkubedev-media-daemon \
+            -o jsonpath='{.items[0].metadata.name}')"
+          for i in $(seq 1 60); do
+            if kubectl logs "${DAEMON_POD}" -n kube-system 2>/dev/null | grep -q 'MEDIA_DAEMON_READY:'; then
+              echo "Node-level merged media mount is ready:"
+              kubectl logs "${DAEMON_POD}" -n kube-system | grep 'MEDIA_DAEMON_READY:' | tail -1
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::node-level merged media mount never became ready"
+          kubectl logs "${DAEMON_POD}" -n kube-system --tail=100 || true
+          kubectl describe pod "${DAEMON_POD}" -n kube-system || true
+          exit 1
+
       - name: Checkout chart sources (for version fallback)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -203,6 +360,9 @@ jobs:
           if [ -n "${PLEX_CLAIM:-}" ]; then
             SET_ARGS+=(--set "plex.claim=${PLEX_CLAIM}")
           fi
+          if [ "${MEDIA_DAEMON}" = "true" ]; then
+            SET_ARGS+=(--set "media.hostPath=${MEDIA_HOST_PATH}")
+          fi
           echo "Deploying ${CHART_REF} to namespace ${NS} (release ${RELEASE})..."
           helm upgrade --install "${RELEASE}" "${CHART_REF}" \
             --namespace "${NS}" --create-namespace \
@@ -217,3 +377,4 @@ jobs:
         run: |
           kubectl get pods -n "${NS}" -o wide || true
           kubectl get svc -n "${NS}" -o wide || true
+          kubectl get ds -n kube-system -l app=plexkubedev-media-daemon -o wide || true
