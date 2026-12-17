@@ -331,6 +331,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEDRIVE_API_KEY: ${{ secrets.TELEDRIVE_API_KEY }}
         run: |
           set -euo pipefail
           REPO_LC="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
@@ -348,6 +349,13 @@ jobs:
             *) SHORT_SHA="${GITHUB_SHA::7}" ;;
           esac
           echo "Deploying ${CHART_REF} ${CHART_VERSION} (images sha-${SHORT_SHA})"
+          TELDRIVE_ARGS=()
+          if [ -n "${TELEDRIVE_API_KEY:-}" ]; then
+            echo "Teldrive API key supplied; enabling the teldrive rclone branch"
+            TELDRIVE_ARGS=(--set "teldrive.apiKey=${TELEDRIVE_API_KEY}")
+          else
+            echo "::warning::No TELEDRIVE_API_KEY secret; teldrive branch stays degraded (S4-only media)."
+          fi
           helm upgrade --install "${RELEASE}" "${CHART_REF}" \
             --namespace "${NS}" --create-namespace --version "${CHART_VERSION}" \
             --wait --timeout 30m \
@@ -364,7 +372,8 @@ jobs:
             --set "control.image.tag=control-sha-${SHORT_SHA}" \
             --set "control.tailscale.oauthClientId=${TS_OAUTH_CLIENT_ID}" \
             --set "control.tailscale.oauthClientSecret=${TS_OAUTH_CLIENT_SECRET}" \
-            --set "control.tailscale.authkey=${TS_AUTHKEY}"
+            --set "control.tailscale.authkey=${TS_AUTHKEY}" \
+            "${TELDRIVE_ARGS[@]}"
 
       - name: Diagnostics on deploy failure
         if: failure()
@@ -398,6 +407,44 @@ jobs:
           [ "${SSHD_OK}" -eq 1 ] || { echo "::error::control sshd did not start"; exit 1; }
           kubectl exec "${POD}" -n "${NS}" -c control -- rclone listremotes
           echo "Control sidecar ready."
+
+      # Only runs when TELEDRIVE_API_KEY exists: phone/code login in the
+      # Teldrive web UI is a human step, so an automated run cannot mint the key.
+      - name: Verify Teldrive branch (key-dependent)
+        env:
+          TELEDRIVE_API_KEY: ${{ secrets.TELEDRIVE_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TELEDRIVE_API_KEY:-}" ]; then
+            echo "::warning::TELEDRIVE_API_KEY not set: teldrive rclone branch untested (S4-only media verified instead)."
+            exit 0
+          fi
+          POD="$(kubectl get pod -l "app.kubernetes.io/instance=${RELEASE}" -n "${NS}" \
+            -o jsonpath='{.items[0].metadata.name}')"
+          echo "--- waiting for the teldrive rclone mount in the storage sidecar"
+          READY=0
+          for i in $(seq 1 30); do
+            if kubectl exec "${POD}" -n "${NS}" -c storage -- \
+                sh -c "awk '\$2==\"/mnt/teldrive\" {found=1} END {exit(found ? 0 : 1)}' /proc/mounts" 2>/dev/null; then
+              READY=1; break
+            fi
+            sleep 5
+          done
+          if [ "${READY}" -ne 1 ]; then
+            echo "::error::teldrive mount never appeared at /mnt/teldrive"
+            kubectl logs "${POD}" -n "${NS}" -c storage --tail=100 || true
+            exit 1
+          fi
+          echo "--- mergerfs includes the teldrive branch"
+          kubectl logs "${POD}" -n "${NS}" -c storage | grep -F '/mnt/teldrive' | tail -5
+          echo "--- control sidecar rclone remotes"
+          kubectl exec "${POD}" -n "${NS}" -c control -- rclone listremotes | grep -Fx 'teldrive:'
+          echo "--- authenticated teldrive file IO"
+          if ! timeout 90 kubectl exec "${POD}" -n "${NS}" -c control -- rclone lsd teldrive: 2>&1; then
+            echo "::error::control sidecar cannot list the teldrive remote (bad API key?)"
+            exit 1
+          fi
+          echo "PASS: Teldrive branch is mounted, merged, and readable via rclone CLI."
 
       - name: Verify media mount in Plex
         run: |

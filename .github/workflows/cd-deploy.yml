@@ -475,8 +475,10 @@ jobs:
 
       - name: Deploy chart (helm upgrade --install)
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEDRIVE_API_KEY: ${{ secrets.TELEDRIVE_API_KEY }}
           TS_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
           TS_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
           TS_AUTHKEY: ${{ secrets.TAILSCALE_SETUP_AUTH_KEY }}
@@ -521,6 +523,12 @@ jobs:
           fi
           if [ "${MEDIA_DAEMON}" = "true" ]; then
             SET_ARGS+=(--set "media.hostPath=${MEDIA_HOST_PATH}")
+          fi
+          if [ -n "${TELEDRIVE_API_KEY:-}" ]; then
+            echo "Teldrive API key supplied; enabling the teldrive rclone branch"
+            SET_ARGS+=(--set "teldrive.apiKey=${TELEDRIVE_API_KEY}")
+          else
+            echo "::warning::No TELEDRIVE_API_KEY secret; teldrive branch stays degraded (S4-only media)."
           fi
           echo "Deploying ${CHART_REF} to namespace ${NS} (release ${RELEASE})..."
           HELM_TLS_ARGS=()
