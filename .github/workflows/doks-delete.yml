@@ -1,0 +1,110 @@
+name: DOKS - Delete kept cluster
+
+# Manual teardown for clusters retained by e2e-doks.yml (keep_cluster=true).
+# Deletes PVC-backed block volumes first, then the DOKS cluster.
+
+on:
+  workflow_dispatch:
+    inputs:
+      cluster_name:
+        description: 'DOKS cluster name to delete (empty = newest plexkubedev-e2e-* cluster)'
+        required: false
+        default: ''
+      cluster_id:
+        description: 'DOKS cluster id (optional; overrides name lookup)'
+        required: false
+        default: ''
+      confirm:
+        description: 'Type delete to confirm billable resource deletion'
+        required: true
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: doks-delete
+  cancel-in-progress: false
+
+env:
+  DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DOCTL_API_KEY }}
+  DO_TOKEN: ${{ secrets.DOCTL_API_KEY }}
+  CLUSTER_NAME: ${{ inputs.cluster_name }}
+  CLUSTER_ID: ${{ inputs.cluster_id }}
+
+jobs:
+  delete:
+    name: Delete DOKS cluster and volumes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Confirm deletion
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "${CONFIRM}" != "delete" ]; then
+            echo "::error::Confirmation failed. Use -f confirm=delete to delete billable resources."
+            exit 1
+          fi
+
+      - name: Install doctl
+        run: |
+          set -euo pipefail
+          DOCTL_URL="$(curl -fsSL https://api.github.com/repos/digitalocean/doctl/releases/latest \
+            | jq -r '.assets[] | select(.name | test("linux-amd64.tar.gz$")) | .browser_download_url' | head -1)"
+          curl -fsSL "${DOCTL_URL}" | sudo tar -xz -C /usr/local/bin doctl
+          doctl version
+
+      - name: Resolve cluster
+        id: resolve
+        run: |
+          set -euo pipefail
+          API="https://api.digitalocean.com/v2"
+          ID="${CLUSTER_ID}"
+          NAME="${CLUSTER_NAME}"
+          if [ -z "${ID}" ]; then
+            if [ -z "${NAME}" ]; then
+              NAME="$(curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" "${API}/kubernetes/clusters?per_page=200" \
+                | jq -r '[.kubernetes_clusters[]? | select(.name | startswith("plexkubedev-e2e-"))] | sort_by(.created_at) | last | .name // empty')"
+            fi
+            if [ -n "${NAME}" ]; then
+              ID="$(curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" "${API}/kubernetes/clusters?per_page=200" \
+                | jq -r --arg n "${NAME}" '.kubernetes_clusters[]? | select(.name==$n) | .id' | head -1)"
+            fi
+          fi
+          if [ -z "${ID}" ] || [ "${ID}" = "null" ]; then
+            echo "No matching DOKS cluster found; nothing to delete."
+            echo "id=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Deleting DOKS cluster ${NAME:-<by-id>} (${ID})"
+          echo "id=${ID}" >> "$GITHUB_OUTPUT"
+
+      - name: Delete PVC volumes then cluster
+        env:
+          ID: ${{ steps.resolve.outputs.id }}
+        run: |
+          set -euo pipefail
+          API="https://api.digitalocean.com/v2"
+          if [ -z "${ID}" ]; then exit 0; fi
+          if curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" \
+              "${API}/kubernetes/clusters/${ID}/kubeconfig?expiry_seconds=3600" \
+              > "${RUNNER_TEMP}/doks-kubeconfig" 2>/dev/null; then
+            chmod 600 "${RUNNER_TEMP}/doks-kubeconfig"
+            export KUBECONFIG="${RUNNER_TEMP}/doks-kubeconfig"
+            kubectl delete pvc -A --all --wait=false 2>/dev/null || true
+            kubectl delete namespace plex --wait=false 2>/dev/null || true
+            sleep 10
+          fi
+          curl -fsS -X DELETE -H "Authorization: Bearer ${DO_TOKEN}" \
+            "${API}/kubernetes/clusters/${ID}" || true
+          echo "Deletion requested for cluster ${ID}"
+          for i in $(seq 1 15); do
+            if ! curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" \
+                "${API}/kubernetes/clusters/${ID}" >/dev/null 2>&1; then
+              echo "Cluster is gone."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::warning::Cluster deletion still in progress; check the DO control panel."

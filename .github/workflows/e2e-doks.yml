@@ -27,6 +27,11 @@ on:
         description: 'Node size slug (empty = smallest available)'
         required: false
         default: 's-4vcpu-8gb'
+      keep_cluster:
+        description: 'Keep the DOKS cluster after the run (for Teldrive UI / API-key setup). You MUST delete it afterwards to stop billing.'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,6 +47,7 @@ env:
   REGION_INPUT: ${{ inputs.region }}
   VERSION_INPUT: ${{ inputs.k8s_version }}
   SIZE_INPUT: ${{ inputs.node_size }}
+  KEEP_CLUSTER: ${{ inputs.keep_cluster }}
   DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DOCTL_API_KEY }}
   DO_TOKEN: ${{ secrets.DOCTL_API_KEY }}
   TS_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
@@ -578,11 +584,28 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Separate cleanup job below deletes the cluster even if this job fails,
-      # times out or is cancelled — the cluster id/name are job outputs/env.
+      # times out or is cancelled — unless keep_cluster=true.
+      - name: Cluster retained - access and teardown instructions
+        if: always() && env.KEEP_CLUSTER == 'true'
+        run: |
+          {
+            echo "## DOKS cluster retained (billing continues)"
+            echo "Cluster: ${CLUSTER_NAME} (id ${CLUSTER_ID:-unknown})"
+            echo '```'
+            echo "doctl kubernetes cluster kubeconfig save ${CLUSTER_NAME}"
+            echo "POD=\\$(kubectl -n plex get pod -l app.kubernetes.io/instance=plex -o jsonpath='{.items[0].metadata.name}')"
+            echo "kubectl -n plex port-forward \"\${POD}\" 18080:8080"
+            echo '# open http://localhost:18080, log in with phone + code, Settings -> API keys'
+            echo '# then delete PVCs and the cluster (or dispatch doks-delete.yml):'
+            echo 'kubectl delete pvc -A --all'
+            echo "doctl kubernetes cluster delete ${CLUSTER_NAME} --force"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   cleanup:
     name: Delete DOKS cluster (always)
     needs: test
-    if: always()
+    if: always() && inputs.keep_cluster != true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
