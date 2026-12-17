@@ -181,8 +181,12 @@ jobs:
       - name: Verify generated kubeconfig
         if: steps.gcp_mode.outputs.mode != 'off'
         run: |
-          kubectl config get-contexts
-          kubectl cluster-info || true
+          # Checkout later cleans the workspace; keep the generated config safe.
+          cp "${KUBECONFIG}" "${RUNNER_TEMP}/gke-kubeconfig"
+          chmod 600 "${RUNNER_TEMP}/gke-kubeconfig"
+          echo "KUBECONFIG=${RUNNER_TEMP}/gke-kubeconfig" >> "$GITHUB_ENV"
+          kubectl config get-contexts --kubeconfig "${RUNNER_TEMP}/gke-kubeconfig"
+          kubectl cluster-info --kubeconfig "${RUNNER_TEMP}/gke-kubeconfig" || true
 
       - name: Decode cluster kubeconfig
         if: steps.gcp_mode.outputs.mode == 'off'
@@ -456,6 +460,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          clean: false
 
       - name: Compute chart reference
         run: |
