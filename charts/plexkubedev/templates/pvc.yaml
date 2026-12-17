@@ -41,8 +41,8 @@ spec:
   {{- end }}
 {{- end }}
 ---
-{{/* Teldrive PostgreSQL data PVC (teldrive sidecar stack only). */}}
-{{- if and .Values.teldrive.enabled (not .Values.teldrive.postgres.existingClaim) }}
+{{/* Teldrive PostgreSQL data PVC (teldrive sidecar stack, local DB only). */}}
+{{- if and .Values.teldrive.enabled (not .Values.teldrive.externalDatabase.enabled) (not .Values.teldrive.postgres.existingClaim) }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

@@ -292,6 +292,26 @@ tests:
               path: /srv/plex-media
               type: Directory
 
+  - it: omits the local postgres sidecar for an external Teldrive database
+    documentSelector:
+      path: kind
+      value: Deployment
+      skipEmptyTemplates: true
+    set:
+      teldrive.enabled: true
+      teldrive.externalDatabase.enabled: true
+      teldrive.externalDatabase.url: postgres://u:p@db.example:5432/teldrive?sslmode=require
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.containers
+          count: 3
+      - equal:
+          path: spec.template.spec.containers[1].name
+          value: teldrive
+      - equal:
+          path: spec.template.spec.volumes[0].name
+          value: media
+
   - it: adds imagePullSecrets to the pod spec when configured
     documentSelector:
       path: kind

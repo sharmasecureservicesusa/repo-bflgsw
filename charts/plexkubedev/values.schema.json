@@ -112,12 +112,28 @@
     "s4": {
       "type": "object",
       "properties": {
-        "existingSecret": { "type": "string" },
         "accessKey": { "type": "string" },
         "secretKey": { "type": "string" },
         "endpointUrl": { "type": "string" },
         "bucket": { "type": "string" },
         "remotePath": { "type": "string" }
+      }
+    },
+    "teldrive": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "apiKey": { "type": "string" },
+        "signingKey": { "type": "string" },
+        "dataKey": { "type": "string" },
+        "existingSecret": { "type": "string" },
+        "externalDatabase": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "url": { "type": "string" }
+          }
+        }
       }
     },
     "persistence": {
@@ -218,6 +234,29 @@
       }
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "teldrive": {
+            "type": "object",
+            "properties": { "externalDatabase": { "type": "object", "properties": { "enabled": { "const": true } } } }
+          }
+        },
+        "required": ["teldrive"]
+      },
+      "then": {
+        "properties": {
+          "teldrive": {
+            "anyOf": [
+              { "properties": { "externalDatabase": { "required": ["url"] } } },
+              { "required": ["existingSecret"] }
+            ]
+          }
+        }
+      }
+    }
+  ],
   "definitions": {
     "persistenceEntry": {
       "type": "object",

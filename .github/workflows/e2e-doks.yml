@@ -338,6 +338,9 @@ jobs:
           TELEGRAM_APP_ID: ${{ secrets.TELEGRAM_APP_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           TELEDRIVE_API_KEY: ${{ secrets.TELEDRIVE_API_KEY }}
+          TELDRIVE_DATABASE_URL: ${{ secrets.TELDRIVE_DATABASE_URL }}
+          TELDRIVE_SIGNING_KEY: ${{ secrets.TELDRIVE_SIGNING_KEY }}
+          TELDRIVE_DATA_KEY: ${{ secrets.TELDRIVE_DATA_KEY }}
         run: |
           set -euo pipefail
           REPO_LC="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
@@ -361,6 +364,22 @@ jobs:
             TELDRIVE_ARGS=(--set "teldrive.apiKey=${TELEDRIVE_API_KEY}")
           else
             echo "::warning::No TELEDRIVE_API_KEY secret; teldrive branch stays degraded (S4-only media)."
+          fi
+          if [ -n "${TELDRIVE_DATABASE_URL:-}" ]; then
+            echo "Persistent Teldrive database configured"
+            TELDRIVE_ARGS+=(--set "teldrive.externalDatabase.enabled=true")
+            TELDRIVE_ARGS+=(--set "teldrive.externalDatabase.url=${TELDRIVE_DATABASE_URL}")
+            if [ -n "${TELDRIVE_SIGNING_KEY:-}" ]; then
+              TELDRIVE_ARGS+=(--set "teldrive.signingKey=${TELDRIVE_SIGNING_KEY}")
+            fi
+            if [ -n "${TELDRIVE_DATA_KEY:-}" ]; then
+              TELDRIVE_ARGS+=(--set "teldrive.dataKey=${TELDRIVE_DATA_KEY}")
+            fi
+            if [ -z "${TELDRIVE_SIGNING_KEY:-}" ] || [ -z "${TELDRIVE_DATA_KEY:-}" ]; then
+              echo "::warning::Pin TELDRIVE_SIGNING_KEY/TELDRIVE_DATA_KEY so API keys survive redeployments."
+            fi
+          else
+            echo "::warning::No TELDRIVE_DATABASE_URL secret: local Teldrive DB, API keys are not portable."
           fi
           helm upgrade --install "${RELEASE}" "${CHART_REF}" \
             --namespace "${NS}" --create-namespace --version "${CHART_VERSION}" \

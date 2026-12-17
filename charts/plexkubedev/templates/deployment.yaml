@@ -262,7 +262,10 @@ spec:
         # Teldrive stack: PostgreSQL + teldrive (Telegram-backed cloud
         # drive). The storage sidecar mounts the teldrive files with the
         # tgdrive/rclone fork and merges them into the Plex media layer.
+        # With externalDatabase.enabled the local postgres sidecar is omitted
+        # so the same Teldrive DB (and API keys) survive redeployments.
         # ------------------------------------------------------------------
+        {{- if not .Values.teldrive.externalDatabase.enabled }}
         - name: postgres
           image: "{{ .Values.teldrive.postgres.image.repository }}:{{ .Values.teldrive.postgres.image.tag }}"
           imagePullPolicy: {{ .Values.teldrive.postgres.image.pullPolicy }}
@@ -305,6 +308,7 @@ spec:
           volumeMounts:
             - name: teldrive-db
               mountPath: /var/lib/postgresql/data
+        {{- end }}
         - name: teldrive
           image: "{{ .Values.teldrive.image.repository }}:{{ .Values.teldrive.image.tag }}"
           imagePullPolicy: {{ .Values.teldrive.image.pullPolicy }}
@@ -450,7 +454,7 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
-        {{- if $teldriveEnabled }}
+        {{- if and $teldriveEnabled (not .Values.teldrive.externalDatabase.enabled) }}
         - name: teldrive-db
           persistentVolumeClaim:
             claimName: {{ include "plexkubedev.teldriveDbClaimName" . }}

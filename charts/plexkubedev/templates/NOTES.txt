@@ -76,6 +76,20 @@ Plex Media Server has been deployed as release "{{ .Release.Name }}".
 
    If media never appears, check the storage sidecar logs (rclone/mount
    errors) and the S4 credentials described above.
+{{- if .Values.teldrive.enabled }}
+
+4. Teldrive state:
+{{- if .Values.teldrive.externalDatabase.enabled }}
+   External PostgreSQL is in use (local postgres sidecar omitted). API keys,
+   sessions and files persist across deployments as long as the same DB and
+   signingKey/dataKey are supplied (pin them or use teldrive.existingSecret).
+{{- else }}
+   A local postgres sidecar + PVC holds Teldrive state; API keys minted here
+   are NOT portable to another deployment. For portable keys, set
+   teldrive.externalDatabase.enabled=true and an externalDatabase.url (or
+   teldrive.existingSecret) plus pinned signingKey/dataKey.
+{{- end }}
+{{- end }}
 {{- if not .Values.media.hostPath }}
 
    The storage sidecar publishes its mergerfs mount with Bidirectional

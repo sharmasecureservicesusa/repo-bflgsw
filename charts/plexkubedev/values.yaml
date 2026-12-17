@@ -201,6 +201,17 @@ teldrive:
   ## but file IO waits until an API key is configured.
   apiKey: ""
 
+  ## Portable Teldrive state across deployments (e.g. short-lived E2E clusters):
+  ## keep an API key, sessions and encrypted Telegram credentials valid by
+  ## using an EXTERNAL PostgreSQL and pinning signingKey/dataKey. Otherwise
+  ## each deployment gets a fresh Postgres + random keys, so keys minted in
+  ## one deployment are invalid in the next.
+  externalDatabase:
+    enabled: false
+    ## Full postgres:// URL. Empty = teldrive.existingSecret must carry
+    ## TELDRIVE_DATABASE_URL (along with stable signing/data keys + API key).
+    url: ""
+
   ## JWT signing key. Empty = auto-generated (stable across upgrades).
   signingKey: ""
 
