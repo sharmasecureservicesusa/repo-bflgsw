@@ -145,6 +145,7 @@ jobs:
               kubectl config set-cluster "${CLUSTER_NAME}" --kubeconfig="${OUT}" \
                 --server="${KUBECONFIG_SERVER}"
             fi
+          fi
           echo "KUBECONFIG=${OUT}" >> "$GITHUB_ENV"
 
       - name: Set up Helm
