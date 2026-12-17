@@ -591,15 +591,13 @@ jobs:
           {
             echo "## DOKS cluster retained (billing continues)"
             echo "Cluster: ${CLUSTER_NAME} (id ${CLUSTER_ID:-unknown})"
-            echo '```'
-            echo "doctl kubernetes cluster kubeconfig save ${CLUSTER_NAME}"
-            echo "POD=\\$(kubectl -n plex get pod -l app.kubernetes.io/instance=plex -o jsonpath='{.items[0].metadata.name}')"
-            echo "kubectl -n plex port-forward \"\${POD}\" 18080:8080"
-            echo '# open http://localhost:18080, log in with phone + code, Settings -> API keys'
-            echo '# then delete PVCs and the cluster (or dispatch doks-delete.yml):'
-            echo 'kubectl delete pvc -A --all'
-            echo "doctl kubernetes cluster delete ${CLUSTER_NAME} --force"
-            echo '```'
+            echo "Access: doctl kubernetes cluster kubeconfig save ${CLUSTER_NAME}"
+            echo 'Then: POD=$(kubectl -n plex get pod -l app.kubernetes.io/instance=plex -o jsonpath="{.items[0].metadata.name}")'
+            echo 'Then: kubectl -n plex port-forward "${POD}" 18080:8080 and open http://localhost:18080'
+            echo 'Log in with phone + code, then Settings -> API keys'
+            echo 'Teardown: kubectl delete pvc -A --all'
+            echo "Teardown: doctl kubernetes cluster delete ${CLUSTER_NAME} --force"
+            echo 'Or dispatch doks-delete.yml with -f confirm=delete'
           } >> "$GITHUB_STEP_SUMMARY"
 
   cleanup:
