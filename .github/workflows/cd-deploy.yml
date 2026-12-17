@@ -522,13 +522,14 @@ jobs:
           if [ "${INSECURE_TLS}" = "true" ] && [ "${GCP_AUTH_MODE}" = "off" ]; then
             HELM_TLS_ARGS=(--kube-insecure-skip-tls-verify)
           fi
+          HELM_CONFIG_ARGS=(--kubeconfig "${KUBECONFIG}")
           helm upgrade --install "${RELEASE}" "${CHART_REF}" \
             --namespace "${NS}" --create-namespace \
             --wait --timeout 20m \
-            "${HELM_TLS_ARGS[@]}" "${VERSION_ARGS[@]}" "${SET_ARGS[@]}"
+            "${HELM_CONFIG_ARGS[@]}" "${HELM_TLS_ARGS[@]}" "${VERSION_ARGS[@]}" "${SET_ARGS[@]}"
 
       - name: Run chart tests
-        run: helm test "${RELEASE}" -n "${NS}"
+        run: helm test "${RELEASE}" -n "${NS}" --kubeconfig "${KUBECONFIG}"
 
       - name: Deployment summary
         if: always()
