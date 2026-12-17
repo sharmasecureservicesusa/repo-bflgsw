@@ -46,6 +46,20 @@ on:
         description: 'Node-level merged media mount path (daemon mode)'
         required: false
         default: '/srv/plex-media'
+      connect_tailscale:
+        description: 'Join Tailscale so a tailnet-reachable API server can be used'
+        required: false
+        type: boolean
+        default: true
+      kubeconfig_server:
+        description: 'Override kubeconfig API server (e.g. https://100.x.y.z:6443)'
+        required: false
+        default: ''
+      insecure_tls:
+        description: 'Skip API server TLS verification (needed for loopback-issued desktop certs)'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -71,6 +85,9 @@ jobs:
       PLEX_CLAIM: ${{ inputs.plex_claim }}
       MEDIA_DAEMON: ${{ inputs.media_daemon }}
       MEDIA_HOST_PATH: ${{ inputs.media_host_path || '/srv/plex-media' }}
+      CONNECT_TAILSCALE: ${{ inputs.connect_tailscale }}
+      KUBECONFIG_SERVER: ${{ inputs.kubeconfig_server }}
+      INSECURE_TLS: ${{ inputs.insecure_tls }}
     steps:
       - name: Gate - confirm input must be exactly "deploy"
         env:
@@ -117,12 +134,56 @@ jobs:
             echo "First 32 bytes (hex): $(od -An -tx1 -N32 "${OUT}")"
             exit 1
           fi
+          if [ -n "${KUBECONFIG_SERVER}" ]; then
+            CLUSTER_NAME="$(kubectl config view --kubeconfig="${OUT}" --minify \
+              -o jsonpath='{.contexts[0].context.cluster}')"
+            echo "Overriding API server for cluster ${CLUSTER_NAME}"
+            if [ "${INSECURE_TLS}" = "true" ]; then
+              kubectl config set-cluster "${CLUSTER_NAME}" --kubeconfig="${OUT}" \
+                --server="${KUBECONFIG_SERVER}" --insecure-skip-tls-verify=true
+            else
+              kubectl config set-cluster "${CLUSTER_NAME}" --kubeconfig="${OUT}" \
+                --server="${KUBECONFIG_SERVER}"
+            fi
           echo "KUBECONFIG=${OUT}" >> "$GITHUB_ENV"
 
       - name: Set up Helm
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
         with:
           version: v3.19.0
+
+      - name: Connect runner to Tailscale (OAuth)
+        if: env.CONNECT_TAILSCALE == 'true'
+        id: ts_oauth
+        continue-on-error: true
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4
+        with:
+          oauth-client-id: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
+          tags: tag:ci
+
+      - name: Connect runner to Tailscale (authkey fallback)
+        if: env.CONNECT_TAILSCALE == 'true' && (steps.ts_oauth.outcome == 'failure' || env.TS_OAUTH_CLIENT_ID == '')
+        env:
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
+          TS_AUTHKEY_VALUE: ${{ secrets.TAILSCALE_SETUP_AUTH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TS_AUTHKEY_VALUE}" ]; then
+            echo "::error::OAuth failed and TAILSCALE_SETUP_AUTH_KEY is not set."
+            exit 1
+          fi
+          if ! command -v tailscale >/dev/null 2>&1; then
+            curl -fsSL https://tailscale.com/install.sh | sh
+          fi
+          sudo tailscale up --authkey="${TS_AUTHKEY_VALUE}" \
+            --hostname="plexkubedev-cd-${GITHUB_RUN_ID}" --accept-dns=false
+
+      - name: Verify Tailscale connectivity
+        if: env.CONNECT_TAILSCALE == 'true'
+        run: |
+          tailscale status | head -40
+          echo "Tailscale IPv4: $(tailscale ip -4)"
 
       - name: Ensure namespace exists
         run: |
@@ -364,10 +425,14 @@ jobs:
             SET_ARGS+=(--set "media.hostPath=${MEDIA_HOST_PATH}")
           fi
           echo "Deploying ${CHART_REF} to namespace ${NS} (release ${RELEASE})..."
+          HELM_TLS_ARGS=()
+          if [ "${INSECURE_TLS}" = "true" ]; then
+            HELM_TLS_ARGS=(--kube-insecure-skip-tls-verify)
+          fi
           helm upgrade --install "${RELEASE}" "${CHART_REF}" \
             --namespace "${NS}" --create-namespace \
             --wait --timeout 20m \
-            "${VERSION_ARGS[@]}" "${SET_ARGS[@]}"
+            "${HELM_TLS_ARGS[@]}" "${VERSION_ARGS[@]}" "${SET_ARGS[@]}"
 
       - name: Run chart tests
         run: helm test "${RELEASE}" -n "${NS}"
