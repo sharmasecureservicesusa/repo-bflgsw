@@ -148,6 +148,12 @@ jobs:
           fi
           echo "KUBECONFIG=${OUT}" >> "$GITHUB_ENV"
 
+      - name: Kubeconfig structure (redacted)
+        run: |
+          echo "Kubeconfig keys and credential mechanisms (values redacted):"
+          grep -E '^(apiVersion:|kind:|clusters:|contexts:|users:|current-context:|  - name:|    (cluster|user|exec|auth-provider):|      (client-|token|command|apiVersion|args|auth-provider):)' "${KUBECONFIG}" \
+            | sed -E 's/(:[[:space:]]*).*/\1<redacted>/' | head -60 || true
+
       - name: Set up Helm
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
         with:
