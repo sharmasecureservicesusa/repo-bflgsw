@@ -60,10 +60,38 @@ on:
         required: false
         type: boolean
         default: true
+      gcp_auth:
+        description: 'Google auth mode: auto (WIF if vars set, else key, else kubeconfig secret), wif, key, or off'
+        required: false
+        type: choice
+        options:
+          - auto
+          - wif
+          - key
+          - off
+        default: 'auto'
+      gcp_cluster:
+        description: 'GKE cluster name (or full resource name) for get-gke-credentials'
+        required: false
+        default: ''
+      gcp_location:
+        description: 'GKE cluster region/zone'
+        required: false
+        default: ''
+      gcp_project:
+        description: 'GCP project ID (empty = infer from auth)'
+        required: false
+        default: ''
+      gcp_use_internal_ip:
+        description: 'Use the private GKE endpoint (with Tailscale for private clusters)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   packages: read
+  id-token: write
 
 concurrency:
   group: cd-deploy-${{ github.ref }}
@@ -88,6 +116,11 @@ jobs:
       CONNECT_TAILSCALE: ${{ inputs.connect_tailscale }}
       KUBECONFIG_SERVER: ${{ inputs.kubeconfig_server }}
       INSECURE_TLS: ${{ inputs.insecure_tls }}
+      GCP_AUTH_REQUESTED: ${{ inputs.gcp_auth }}
+      GCP_CLUSTER: ${{ inputs.gcp_cluster }}
+      GCP_LOCATION: ${{ inputs.gcp_location }}
+      GCP_PROJECT: ${{ inputs.gcp_project }}
+      GCP_USE_INTERNAL_IP: ${{ inputs.gcp_use_internal_ip }}
     steps:
       - name: Gate - confirm input must be exactly "deploy"
         env:
@@ -99,7 +132,60 @@ jobs:
           fi
           echo "Deploy confirmed."
 
+      - name: Choose Google auth mode
+        id: gcp_mode
+        env:
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        run: |
+          set -euo pipefail
+          MODE="${GCP_AUTH_REQUESTED}"
+          if [ "${MODE}" = "auto" ]; then
+            if [ -n "${GCP_WIF_PROVIDER}" ]; then MODE="wif"
+            elif [ -n "${GCP_SA_KEY}" ]; then MODE="key"
+            else MODE="off"; fi
+          fi
+          echo "Effective Google auth mode: ${MODE}"
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+          echo "GCP_AUTH_MODE=${MODE}" >> "$GITHUB_ENV"
+
+      # google-github-actions/auth requires checkout before it runs.
+      - name: Checkout (required by Google auth)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud (WIF)
+        if: steps.gcp_mode.outputs.mode == 'wif'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ inputs.gcp_project }}
+
+      - name: Authenticate to Google Cloud (service account key)
+        if: steps.gcp_mode.outputs.mode == 'key'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Generate GKE kubeconfig
+        if: steps.gcp_mode.outputs.mode != 'off'
+        uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ inputs.gcp_cluster }}
+          location: ${{ inputs.gcp_location }}
+          project_id: ${{ inputs.gcp_project }}
+          use_internal_ip: ${{ inputs.gcp_use_internal_ip }}
+
+      - name: Verify generated kubeconfig
+        if: steps.gcp_mode.outputs.mode != 'off'
+        run: |
+          kubectl config get-contexts
+          kubectl cluster-info || true
+
       - name: Decode cluster kubeconfig
+        if: steps.gcp_mode.outputs.mode == 'off'
         env:
           # A full kubeconfig may live in a repo/org secret or a variable.
           # Prefer the dedicated GKE kubeconfig secret when present, since
@@ -433,7 +519,7 @@ jobs:
           fi
           echo "Deploying ${CHART_REF} to namespace ${NS} (release ${RELEASE})..."
           HELM_TLS_ARGS=()
-          if [ "${INSECURE_TLS}" = "true" ]; then
+          if [ "${INSECURE_TLS}" = "true" ] && [ "${GCP_AUTH_MODE}" = "off" ]; then
             HELM_TLS_ARGS=(--kube-insecure-skip-tls-verify)
           fi
           helm upgrade --install "${RELEASE}" "${CHART_REF}" \
