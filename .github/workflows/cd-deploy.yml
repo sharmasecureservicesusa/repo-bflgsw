@@ -68,7 +68,7 @@ on:
           - auto
           - wif
           - key
-          - off
+          - 'off'
         default: 'auto'
       gcp_cluster:
         description: 'GKE cluster name (or full resource name) for get-gke-credentials'
