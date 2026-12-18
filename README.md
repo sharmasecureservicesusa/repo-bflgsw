@@ -19,11 +19,11 @@ The chart is published as a Helm repository tied to this GitHub repo:
 ```sh
 helm repo add plexkubedev https://sharmasecureservicesusa.github.io/repo-bflgsw/
 helm repo update
-helm search repo plexkubedev --versions      # published 0.1.0-sha-<git sha> versions
+helm search repo plexkubedev --versions --devel   # versions are 0.1.0-sha-<git sha> prereleases
 helm show values plexkubedev/plexkubedev    # all configuration options
 
-# Minimal install (chart-managed Mega S4 Secret)
-helm install plex plexkubedev/plexkubedev \
+# Minimal install (chart-managed Mega S4 Secret); pin the published version
+helm install plex plexkubedev/plexkubedev --version 0.1.0-sha-<git sha> \
   --namespace plex --create-namespace \
   --set s4.accessKey='<S4_ACCESS_KEY>' \
   --set s4.secretKey='<S4_SECRET_KEY>' \
