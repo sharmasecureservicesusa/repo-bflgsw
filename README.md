@@ -11,6 +11,65 @@ chart on a real **Charmed Kubernetes** cluster.
 > Full storage-architecture rationale (rclone VFS + MergerFS vs. S3-CSI):
 > [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 
+## Helm installation (GitHub Pages chart repo)
+
+The chart is published as a Helm repository tied to this GitHub repo:
+`https://sharmasecureservicesusa.github.io/repo-bflgsw/`.
+
+```sh
+helm repo add plexkubedev https://sharmasecureservicesusa.github.io/repo-bflgsw/
+helm repo update
+helm search repo plexkubedev --versions      # published 0.1.0-sha-<git sha> versions
+helm show values plexkubedev/plexkubedev    # all configuration options
+
+# Minimal install (chart-managed Mega S4 Secret)
+helm install plex plexkubedev/plexkubedev \
+  --namespace plex --create-namespace \
+  --set s4.accessKey='<S4_ACCESS_KEY>' \
+  --set s4.secretKey='<S4_SECRET_KEY>' \
+  --set s4.endpointUrl='<S4_ENDPOINT_URL>' \
+  --set s4.bucket='<S4_MEDIA_BUCKET>' \
+  --set plex.mediaMountPath=/media/stream-media/
+
+# Recommended when using a pre-created Secret
+helm upgrade --install plex plexkubedev/plexkubedev \
+  --namespace plex --create-namespace --wait \
+  --set s4.existingSecret=plex-s4
+
+helm uninstall plex -n plex               # also remove PVCs you no longer need
+```
+
+Optional components:
+```sh
+# GPU transcoding
+--set gpu.enabled=true --set gpu.vendor=nvidia --set gpu.count=1
+# Service / Ingress variants
+--set service.type=LoadBalancer
+--set ingress.enabled=true --set ingress.className=nginx
+# Teldrive sidecar (Telegram cloud drive); API key generated in its web UI
+--set teldrive.enabled=true --set teldrive.apiKey='<key>'
+# Control sidecar with rclone + Tailscale SSH
+--set control.enabled=true --set control.tailscale.oauthClientId='...' \
+  --set control.tailscale.oauthClientSecret='...'
+```
+
+**Media mount prerequisite:** the default `Bidirectional`/`HostToContainer`
+mount-propagation design requires the node's container runtime to have a
+shared mount namespace. On runtimes that clone container mount namespaces
+(e.g. hosted-runner k3s, managed DOKS/GKE), run rclone + MergerFS as a
+node-level daemon and set `--set media.hostPath=/srv/plex-media`; the
+dedicated-daemon pattern used by our E2E workflow is in
+`.github/workflows/e2e-doks.yml` (and documented in chart NOTES.txt).
+Set `--set plex.requireMergerfsMount=true` to fail loudly if the merged
+FUSE mount does not reach Plex.
+
+The same chart is also published as an OCI artifact for air-gapped or
+registry-only workflows:
+```sh
+helm install plex oci://ghcr.io/sharmasecureservicesusa/repo-bflgsw/plexkubedev \
+  --version 0.1.0-sha-<git sha>
+```
+
 ## Repository layout
 
 | Path | Purpose |

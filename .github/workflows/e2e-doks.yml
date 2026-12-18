@@ -656,12 +656,49 @@ jobs:
                 doctl kubernetes cluster kubeconfig show "${CLUSTER_NAME}" > "${CFG}" 2>/dev/null || true
               fi
             fi
+            PVC_CHECK_FAILED=0
             if [ -s "${CFG}" ] && grep -q '^contexts:' "${CFG}"; then
               chmod 600 "${CFG}"
               export KUBECONFIG="${CFG}"
-              # Delete PVCs first so DO's CSI removes the billable block volumes.
-              kubectl delete pvc -A --all --wait=false 2>/dev/null || true
+              # Record the DO block volumes behind the PVCs before deletion.
+              VOL_NAMES="$(kubectl get pvc -A -o json 2>/dev/null \
+                | jq -r '.items[]? | .spec.volumeName // empty' | grep '^pvc-' || true)"
+              echo "PVC-backed DO volumes before deletion: ${VOL_NAMES:-<none>}"
+              VOL_NAMES_JSON="$(printf '%s\n' "${VOL_NAMES}" \
+                | jq -R -s 'split("\n") | map(select(length > 0))')"
               kubectl delete namespace "${NS}" --wait=false 2>/dev/null || true
+              kubectl delete pvc -A --all --wait=false 2>/dev/null || true
+              COUNT=""
+              for i in $(seq 1 15); do
+                COUNT="$(kubectl get pvc -A -o json 2>/dev/null | jq '.items | length' || echo 1)"
+                [ "${COUNT}" = "0" ] && break
+                sleep 5
+              done
+              if [ "${COUNT}" != "0" ]; then
+                echo "::error::PVC objects still exist after deletion (count=${COUNT})"
+                PVC_CHECK_FAILED=1
+              fi
+              REMAINING=""
+              for i in $(seq 1 30); do
+                REMAINING="$(curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" \
+                  "${API}/volumes?per_page=200" \
+                  | jq --argjson n "${VOL_NAMES_JSON}" -r \
+                    '[.volumes[]? | select(.name as $x | $n | index($x)) | "\(.id) \(.name)"] | .[]' || true)"
+                [ -z "${REMAINING}" ] && break
+                sleep 5
+              done
+              if [ -n "${REMAINING}" ]; then
+                echo "::error::PVC-backed DO volumes still exist; deleting them directly:"
+                echo "${REMAINING}"
+                printf '%s\n' "${REMAINING}" | while read -r vol_id vol_name; do
+                  [ -n "${vol_id}" ] || continue
+                  curl -fsS -X DELETE -H "Authorization: Bearer ${DO_TOKEN}" \
+                    "${API}/volumes/${vol_id}" || true
+                done
+                PVC_CHECK_FAILED=1
+              else
+                echo "PVC deletion verified: no PVC objects or backed volumes remain."
+              fi
               sleep 10
             fi
             curl -fsS -X DELETE -H "Authorization: Bearer ${DO_TOKEN}" \
@@ -671,11 +708,19 @@ jobs:
               if ! curl -fsS -H "Authorization: Bearer ${DO_TOKEN}" \
                   "${API}/kubernetes/clusters/${ID}" >/dev/null 2>&1; then
                 echo "Cluster is gone."
+                if [ "${PVC_CHECK_FAILED}" -ne 0 ]; then
+                  echo "::error::PVC cleanup verification failed for this run."
+                  exit 1
+                fi
                 exit 0
               fi
               sleep 10
             done
             echo "::warning::Cluster deletion still in progress; check the DO control panel."
+            if [ "${PVC_CHECK_FAILED}" -ne 0 ]; then
+              echo "::error::PVC cleanup verification failed for this run."
+              exit 1
+            fi
           else
             echo "No DOKS cluster id/name found; nothing to delete."
           fi
