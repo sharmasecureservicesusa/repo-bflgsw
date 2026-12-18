@@ -43,8 +43,6 @@ jobs:
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
         with:
           enablement: true
-          # GITHUB_TOKEN cannot create a Pages site on a first-time setup.
-          token: ${{ secrets.PAT_GITHUB_PERSONAL }}
 
       - name: Package chart and build the repository index
         env:
@@ -96,5 +94,3 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
-        with:
-          token: ${{ secrets.PAT_GITHUB_PERSONAL }}
