@@ -12,34 +12,7 @@ name: E2E Stage 5 - Charmed Kubernetes Deployment Test
 # authkey is the fallback), optional vars.PLEX_MEDIA_PATH. Run after CI Stage 3
 # has published at least one image when using chart_source=ghcr.
 
-on:
-  workflow_dispatch:
-    inputs:
-      chart_source:
-        description: 'Chart source: local working tree or published ghcr chart'
-        required: false
-        default: 'local'
-      chart_version:
-        description: 'OCI chart version (ghcr source only; empty = latest)'
-        required: false
-        default: ''
-      image_tag:
-        description: 'Storage sidecar image tag (empty = latest)'
-        required: false
-        default: ''
-      juju_channel:
-        description: 'Juju snap channel'
-        required: false
-        default: '3.6/stable'
-      ck_channel:
-        description: 'Charmed Kubernetes bundle channel'
-        required: false
-        default: '1.32/stable'
-      tailscale_tags:
-        description: 'Tailscale tags for the ephemeral runner node'
-        required: false
-        default: 'tag:ci'
-
+on: workflow_dispatch
 permissions:
   contents: read
   packages: read
