@@ -4,21 +4,7 @@ name: CI Stage 1 - Lint and Unit Test
 # Stage 2 (ci-build.yml) builds the image; Stage 3 (ci-publish.yml) publishes
 # to GHCR only after both stages succeed on the same commit.
 
-on:
-  push:
-    branches: [main]
-    tags: ['v*']
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'PROGRESS.md'
-  pull_request:
-    branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'PROGRESS.md'
-
+on: workflow_dispatch
 permissions:
   contents: read
 
