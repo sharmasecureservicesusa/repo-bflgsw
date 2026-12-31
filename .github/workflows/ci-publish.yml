@@ -4,15 +4,7 @@ name: CI Stage 3 - Publish to GHCR
 # OCI Helm chart to ghcr.io. Runs only after BOTH Stage 1 and Stage 2 have
 # completed successfully for the same commit; pull-request runs never publish.
 
-on:
-  workflow_run:
-    workflows:
-      # Trigger on Stage 2 completion only; the gate step below waits until
-      # Stage 1 is also visible and successful for the same commit. A second
-      # trigger on Stage 1 would start a racing publish that double-pushes.
-      - CI Stage 2 - Build and Structure Test
-    types: [completed]
-
+on: workflow_dispatch
 permissions:
   contents: read
   packages: write
