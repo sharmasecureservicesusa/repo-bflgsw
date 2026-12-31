@@ -8,31 +8,7 @@ name: E2E Stage 6 - DigitalOcean K8s
 #   4. Delete the cluster (and its PVC-backed volumes) unconditionally in a
 #      separate job so a failed/timed-out test never leaves billable resources.
 
-on:
-  workflow_dispatch:
-    inputs:
-      chart_version:
-        description: 'OCI chart version (empty = latest)'
-        required: false
-        default: ''
-      region:
-        description: 'DOKS region slug (empty = first available)'
-        required: false
-        default: ''
-      k8s_version:
-        description: 'DOKS version slug (empty = newest available)'
-        required: false
-        default: ''
-      node_size:
-        description: 'Node size slug (empty = smallest available)'
-        required: false
-        default: 's-4vcpu-8gb'
-      keep_cluster:
-        description: 'Keep the DOKS cluster after the run (for Teldrive UI / API-key setup). You MUST delete it afterwards to stop billing.'
-        required: false
-        type: boolean
-        default: false
-
+on: workflow_dispatch
 permissions:
   contents: read
   packages: read
