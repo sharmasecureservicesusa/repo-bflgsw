@@ -9,26 +9,7 @@
 # runners (charmhub containerd-stress / calico rp_filter issues).
 name: E2E Stage 5 - k3s Deployment Test
 
-on:
-  workflow_dispatch:
-    inputs:
-      chart_source:
-        description: "Chart source: local | ghcr"
-        required: false
-        default: "local"
-      chart_version:
-        description: "Chart version (ghcr source only; empty = latest)"
-        required: false
-        default: ""
-      image_tag:
-        description: "storage init container image tag"
-        required: false
-        default: "latest"
-      tailscale_tags:
-        description: "Tailscale tags for the ephemeral node"
-        required: false
-        default: "tag:ci"
-
+on: workflow_dispatch
 permissions:
   contents: read
   packages: read
