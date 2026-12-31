@@ -18,30 +18,7 @@ name: Verify - Plex over Tailscale (Debian host)
 #     user-specified host (TOFU not practical on ephemeral runners).
 #   - Secrets are never echoed; GitHub masks them if they ever hit the log.
 
-on:
-  workflow_dispatch:
-    inputs:
-      ssh_host:
-        description: 'Headless Debian host to SSH into'
-        required: false
-        default: '43.173.97.135'
-      ssh_port:
-        description: 'SSH port'
-        required: false
-        default: '22'
-      ssh_users:
-        description: 'Space-separated candidate SSH users (first that authenticates wins)'
-        required: false
-        default: 'root debian admin ubuntu lighthouse nebius user'
-      tailscale_hostname:
-        description: 'Hostname to register the Debian host under in the tailnet'
-        required: false
-        default: 'plexkubedev-debian'
-      extra_probes:
-        description: 'Optional space-separated host[:port] targets to probe for Plex beyond tailnet peers'
-        required: false
-        default: ''
-
+on: workflow_dispatch
 permissions:
   contents: read
 
