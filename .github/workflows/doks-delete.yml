@@ -3,22 +3,7 @@ name: DOKS - Delete kept cluster
 # Manual teardown for clusters retained by e2e-doks.yml (keep_cluster=true).
 # Deletes PVC-backed block volumes first, then the DOKS cluster.
 
-on:
-  workflow_dispatch:
-    inputs:
-      cluster_name:
-        description: 'DOKS cluster name to delete (empty = newest plexkubedev-e2e-* cluster)'
-        required: false
-        default: ''
-      cluster_id:
-        description: 'DOKS cluster id (optional; overrides name lookup)'
-        required: false
-        default: ''
-      confirm:
-        description: 'Type delete to confirm billable resource deletion'
-        required: true
-        default: ''
-
+on: workflow_dispatch
 permissions:
   contents: read
 
