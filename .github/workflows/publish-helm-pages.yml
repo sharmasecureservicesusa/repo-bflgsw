@@ -6,14 +6,7 @@ name: Publish Helm repo to GitHub Pages
 # publishes are preserved by fetching them from the live Pages site before
 # regenerating the index, so `helm repo update` keeps seeing older versions.
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - 'charts/plexkubedev/**'
-      - '.github/workflows/publish-helm-pages.yml'
-  workflow_dispatch:
-
+on: workflow_dispatch
 permissions:
   contents: read
   pages: write
