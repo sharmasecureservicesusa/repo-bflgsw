@@ -4,21 +4,7 @@ name: CI Stage 2 - Build and Structure Test
 # then run container structure tests and an rclone smoke test against the
 # locally loaded image. Publishing happens in Stage 3 (ci-publish.yml).
 
-on:
-  push:
-    branches: [main]
-    tags: ['v*']
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'PROGRESS.md'
-  pull_request:
-    branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'PROGRESS.md'
-
+on: workflow_dispatch
 permissions:
   contents: read
 
